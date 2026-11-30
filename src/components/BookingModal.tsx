@@ -416,57 +416,66 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
         {/* 2. LÉPÉS: SZAKEMBER ÉS TÖBBKEZELÉSES KOSÁR */}
         {step === 'services' && (
           <div className="bk-services-step">
-            <div className="bk-section-label">1. Válassz szakembert:</div>
-            <div className="bk-staff-pills">
-              {staffList.map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  data-testid={`staff-btn-${st.id}`}
-                  className={`bk-staff-pill ${selectedStaffId === st.id ? 'active' : ''}`}
-                  onClick={() => handleStaffSwitch(st.id)}
-                >
-                  <span className="staff-dot" style={{ backgroundColor: st.color }} />
-                  <div>
-                    <div className="st-name">{st.name}</div>
-                    <div className="st-title">{st.title}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <div className="bk-section-label">2. Válogasd össze a kívánt kezeléseket (akár többet is egyszerre):</div>
-            <div className="bk-services-grid">
-              {staffAvailableServices.map((svc) => {
-                const isSelected = selectedServiceIds.includes(svc.id);
-                return (
-                  <div
-                    key={svc.id}
-                    data-testid={`service-card-${svc.id}`}
-                    className={`bk-service-card ${isSelected ? 'selected' : ''}`}
-                    onClick={() => toggleService(svc.id)}
+            <div className="bk-services-scroll-area">
+              <div className="bk-section-label">1. Válassz szakembert:</div>
+              <div className="bk-staff-pills">
+                {staffList.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    data-testid={`staff-btn-${st.id}`}
+                    className={`bk-staff-pill ${selectedStaffId === st.id ? 'active' : ''}`}
+                    onClick={() => handleStaffSwitch(st.id)}
                   >
-                    <div className="bk-svc-top">
-                      <strong>{svc.name}</strong>
-                      <span className="bk-svc-price">{svc.price.toLocaleString('hu-HU')} Ft</span>
+                    <span className="staff-dot" style={{ backgroundColor: st.color }} />
+                    <div>
+                      <div className="st-name">{st.name}</div>
+                      <div className="st-title">{st.title}</div>
                     </div>
-                    <div className="bk-svc-meta">
-                      <span><Clock size={12} /> {svc.duration_min} perc</span>
-                      {svc.points_eligible === 1 ? (
-                        <span className="badge-pts">+Pont jár</span>
-                      ) : (
-                        <span className="badge-no-pts">Pontmentes (Lézer/Esztétika)</span>
-                      )}
-                      {svc.schedule_mode === 'specific_dates' && (
-                        <span className="badge-special">Kiemelt napokon</span>
-                      )}
-                      {svc.exclusive_group === 'ems_massage' && (
-                        <span className="badge-excl">Kabin-kizárásos</span>
-                      )}
+                  </button>
+                ))}
+              </div>
+
+              <div className="bk-section-label">2. Válogasd össze a kívánt kezeléseket (akár többet is egyszerre):</div>
+              <div className="bk-services-grid">
+                {staffAvailableServices.map((svc) => {
+                  const isSelected = selectedServiceIds.includes(svc.id);
+                  return (
+                    <div
+                      key={svc.id}
+                      data-testid={`service-card-${svc.id}`}
+                      className={`bk-service-card ${isSelected ? 'selected' : ''}`}
+                      onClick={() => toggleService(svc.id)}
+                    >
+                      <div className="bk-svc-top">
+                        <div className="bk-svc-title-wrap">
+                          <span className={`bk-svc-check ${isSelected ? 'checked' : ''}`}>
+                            {isSelected && <CheckCircle2 size={15} />}
+                          </span>
+                          <strong className="bk-svc-name">{svc.name}</strong>
+                        </div>
+                        <span className="bk-svc-price">{svc.price.toLocaleString('hu-HU')} Ft</span>
+                      </div>
+                      <div className="bk-svc-meta">
+                        <span className="bk-svc-dur"><Clock size={12} /> {svc.duration_min} perc</span>
+                        <div className="bk-svc-badges">
+                          {svc.points_eligible === 1 ? (
+                            <span className="badge-pts">+Pont jár</span>
+                          ) : (
+                            <span className="badge-no-pts">Pontmentes</span>
+                          )}
+                          {svc.schedule_mode === 'specific_dates' && (
+                            <span className="badge-special">Kiemelt nap</span>
+                          )}
+                          {svc.exclusive_group === 'ems_massage' && (
+                            <span className="badge-excl">Kabin-kizárás</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
 
             <div className="bk-cart-footer">
