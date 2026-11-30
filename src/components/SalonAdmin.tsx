@@ -20,6 +20,8 @@ import {
   Clock,
   Award,
   RotateCcw,
+  Eye,
+  X,
 } from 'lucide-react';
 import './SalonAdmin.css';
 
@@ -87,6 +89,8 @@ export const SalonAdmin: React.FC = () => {
   const [weeklySchedules, setWeeklySchedules] = useState<any[]>([]);
   const [overrides, setOverrides] = useState<any[]>([]);
   const [emailLogs, setEmailLogs] = useState<any[]>([]);
+  const [recentGuests, setRecentGuests] = useState<ScannedUser[]>([]);
+  const [previewEmail, setPreviewEmail] = useState<any | null>(null);
 
   // Hűségpult állapotok
   const [scanning, setScanning] = useState(false);
@@ -153,10 +157,15 @@ export const SalonAdmin: React.FC = () => {
   const loadAdminWorkspace = async () => {
     if (!session) return;
     try {
-      const [schedRes, bkRes] = await Promise.all([
+      const [schedRes, bkRes, guestsRes] = await Promise.all([
         fetch('/api/admin/schedule'),
         fetch(`/api/admin/bookings${staffFilter ? `?staffId=${encodeURIComponent(staffFilter)}` : ''}`),
+        fetch('/api/admin/points'),
       ]);
+      if (guestsRes.ok) {
+        const gData = await guestsRes.json();
+        setRecentGuests(gData.users || []);
+      }
       if (schedRes.ok) {
         const sData = await schedRes.json();
         setAllStaff(sData.staff || []);
@@ -481,6 +490,21 @@ export const SalonAdmin: React.FC = () => {
     }
   };
 
+  const handleDemoSeed = async (action: 'seed' | 'clear') => {
+    setStatusMessage(null);
+    const res = await fetch('/api/admin/demo-seed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) {
+      setScannedUser(null);
+      loadAdminWorkspace();
+    }
+  };
+
   return (
     <div className="admin-page-wrapper">
       <div className="admin-container admin-wide">
@@ -583,14 +607,21 @@ export const SalonAdmin: React.FC = () => {
               <div className="admin-card-panel" data-testid="admin-bookings-panel">
                 <div className="panel-head-row">
                   <h2>{session.role === 'admin' ? 'Szalon Foglalások (Mindenki)' : `Saját Időpontjaim (${session.name})`}</h2>
-                  {session.role === 'admin' && (
-                    <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="compact-select">
-                      <option value="">Minden szakember</option>
-                      {allStaff.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {session.role === 'admin' && (
+                      <>
+                        <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline" title="Minta vendégek, foglalások és emailek betöltése">
+                          ✨ Demo adatok betöltése
+                        </button>
+                        <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="compact-select">
+                          <option value="">Minden szakember</option>
+                          {allStaff.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {bookings.length === 0 ? (
@@ -664,6 +695,19 @@ export const SalonAdmin: React.FC = () => {
                 </div>
 
                 {scanning && <div id="qr-reader" style={{ width: '100%', marginTop: 10 }} />}
+
+                {!scannedUser && recentGuests.length > 0 && (
+                  <div className="recent-guests-strip">
+                    <div className="rg-label">Regisztrált klubtagok (kattints a megnyitáshoz):</div>
+                    <div className="rg-pills">
+                      {recentGuests.map((g) => (
+                        <button key={g.id} type="button" className="rg-pill" onClick={() => lookupGuest(g.qr_token)}>
+                          <strong>{g.name}</strong> • {g.tier_label} ({g.points_balance.toLocaleString('hu-HU')} pt)
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {scannedUser && (
                   <div className="scanned-user-panel">
@@ -940,13 +984,21 @@ export const SalonAdmin: React.FC = () => {
               <div className="admin-card-panel">
                 <div className="panel-head-row">
                   <h2>E-mail Napló (Resend / Sandbox)</h2>
-                  <button onClick={handleTriggerCron} className="btn-sm-gold">
-                    <Settings size={14} /> Napi Cron Futtatása Most
-                  </button>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline">
+                      ✨ Demo adatok betöltése
+                    </button>
+                    <button onClick={() => handleDemoSeed('clear')} className="btn-sm-red">
+                      <Trash2 size={13} /> Demo törlése
+                    </button>
+                    <button onClick={handleTriggerCron} className="btn-sm-gold">
+                      <Settings size={14} /> Napi Cron Futtatása Most
+                    </button>
+                  </div>
                 </div>
                 <div className="ov-list">
                   {emailLogs.length === 0 ? (
-                    <p className="empty-text">Még nincs naplózott e-mail.</p>
+                    <p className="empty-text">Még nincs naplózott e-mail. Kattints a „Demo adatok betöltése” gombra, vagy hozz létre egy tesztfoglalást!</p>
                   ) : (
                     emailLogs.map((em) => (
                       <div key={em.id} className="ov-row">
@@ -954,6 +1006,11 @@ export const SalonAdmin: React.FC = () => {
                           <strong>{em.subject}</strong>
                           <div className="bk-meta-line">{em.recipient_email} • {em.email_type} • Állapot: <strong>{em.status}</strong> ({em.created_at})</div>
                         </div>
+                        {em.html_body && (
+                          <button type="button" onClick={() => setPreviewEmail(em)} className="btn-sm-outline">
+                            <Eye size={14} /> Megtekintés
+                          </button>
+                        )}
                       </div>
                     ))
                   )}
@@ -963,6 +1020,26 @@ export const SalonAdmin: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* E-mail HTML előnézet modal */}
+      {previewEmail && (
+        <div className="admin-email-modal-overlay" onClick={() => setPreviewEmail(null)}>
+          <div className="admin-email-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="admin-email-modal-head">
+              <div>
+                <strong>{previewEmail.subject}</strong>
+                <div className="bk-meta-line">Címzett: {previewEmail.recipient_email}</div>
+              </div>
+              <button onClick={() => setPreviewEmail(null)} className="btn-sm-outline"><X size={16} /></button>
+            </div>
+            <iframe
+              title="Email Preview"
+              srcDoc={previewEmail.html_body}
+              className="admin-email-preview-frame"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
