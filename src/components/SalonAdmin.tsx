@@ -530,9 +530,10 @@ export const SalonAdmin: React.FC = () => {
               </select>
               <input
                 data-testid="staff-login-pin"
+                className="pin-input-field"
                 type="password"
                 inputMode="numeric"
-                placeholder="PIN kód"
+                placeholder="••••"
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 required

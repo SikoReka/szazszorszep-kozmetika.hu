@@ -106,10 +106,11 @@
 
 .pin-input-field {
   width: 100%;
+  box-sizing: border-box;
   text-align: center;
-  font-size: 1.6rem;
-  letter-spacing: 8px;
-  padding: 12px;
+  font-size: 1.3rem;
+  letter-spacing: 6px;
+  padding: 12px 14px;
   border-radius: 14px;
   border: 1.5px solid #d4af37;
   background: #faf8f5;
