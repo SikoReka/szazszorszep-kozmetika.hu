@@ -1,5 +1,5 @@
 // src/components/SalonAdmin.tsx
-// Borbás Webdesign - Multi-Role Szalon Admin, Foglalási Naptár & Hűségkártya 2.0 Pult
+// Borbás Webdesign - Pofonegyszerű, Szalonbarát Multi-Role Admin, Foglalási Naptár & Hűségpult 2.0
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
@@ -22,6 +22,8 @@ import {
   RotateCcw,
   Eye,
   X,
+  Pencil,
+  Info,
 } from 'lucide-react';
 import './SalonAdmin.css';
 
@@ -71,6 +73,23 @@ interface ScannedUser {
 
 const DOW_LABELS = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'Péntek', 'Szombat'];
 
+const EMAIL_TYPE_LABELS: Record<string, string> = {
+  loyalty_welcome: 'Üdvözlő levél (Új tag)',
+  loyalty_points_added: 'Pontjóváírás értesítő',
+  loyalty_tier_up: 'Szintlépés gratuláció',
+  loyalty_birthday: 'Születésnapi ajándékpont',
+  loyalty_expiry_1: 'Év végi figyelmeztető (1/3)',
+  loyalty_expiry_2: 'Év végi figyelmeztető (2/3)',
+  loyalty_expiry_3: 'Év végi figyelmeztető (3/3)',
+  loyalty_downgrade_3m: 'Inaktivitás (3 hónap)',
+  loyalty_downgrade_5m: 'Inaktivitás (5 hónap)',
+  loyalty_downgrade_1w: 'Utolsó hét a visszaesésig',
+  booking_confirmation: 'Foglalás visszaigazolás',
+  booking_reminder_2w: 'Időpont-emlékeztető (2 hét)',
+  booking_reminder_1w: 'Időpont-emlékeztető (1 hét)',
+  booking_reminder_day: 'Időpont-emlékeztető (Aznap)',
+};
+
 export const SalonAdmin: React.FC = () => {
   const [staffOptions, setStaffOptions] = useState<StaffMember[]>([]);
   const [selectedLoginStaff, setSelectedLoginStaff] = useState('reka');
@@ -82,6 +101,7 @@ export const SalonAdmin: React.FC = () => {
 
   // Naptár & Katalógus adatok
   const [bookings, setBookings] = useState<any[]>([]);
+  const [bookingStatusFilter, setBookingStatusFilter] = useState<'confirmed' | 'completed' | 'all'>('confirmed');
   const [staffFilter, setStaffFilter] = useState<string>('');
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [allStaff, setAllStaff] = useState<StaffMember[]>([]);
@@ -122,10 +142,14 @@ export const SalonAdmin: React.FC = () => {
   const [ovEnd, setOvEnd] = useState('16:00');
   const [ovTitle, setOvTitle] = useState('');
 
-  // Új csapattag & kezelés felvétel
+  // Csapattag létrehozás / szerkesztés
+  const [editStaffId, setEditStaffId] = useState<string | null>(null);
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffTitle, setNewStaffTitle] = useState('');
-  const [newStaffPin, setNewStaffPin] = useState('3333');
+  const [newStaffPin, setNewStaffPin] = useState('');
+
+  // Kezelés létrehozás / szerkesztés
+  const [editSvcId, setEditSvcId] = useState<string | null>(null);
   const [newSvcName, setNewSvcName] = useState('');
   const [newSvcCat, setNewSvcCat] = useState('kozmetika');
   const [newSvcDur, setNewSvcDur] = useState('45');
@@ -133,6 +157,7 @@ export const SalonAdmin: React.FC = () => {
   const [newSvcEligible, setNewSvcEligible] = useState(true);
   const [newSvcExcl, setNewSvcExcl] = useState('');
   const [newSvcSchedMode, setNewSvcSchedMode] = useState<'regular' | 'specific_dates'>('regular');
+  const [newSvcStaffIds, setNewSvcStaffIds] = useState<string[]>(['reka']);
 
   const scannerRef = useRef<any>(null);
 
@@ -227,6 +252,7 @@ export const SalonAdmin: React.FC = () => {
     if (res.ok && data.success) {
       setSession(data.staff);
       setEditScheduleStaffId(data.staff.staffId);
+      setStaffFilter('');
       setPinInput('');
     } else {
       setStatusMessage({ type: 'error', text: data.error || 'Hibás PIN!' });
@@ -241,6 +267,7 @@ export const SalonAdmin: React.FC = () => {
     });
     setSession(null);
     setScannedUser(null);
+    setStaffFilter('');
   };
 
   const handleSetupDb = async () => {
@@ -250,8 +277,10 @@ export const SalonAdmin: React.FC = () => {
     if (res.ok) loadAdminWorkspace();
   };
 
-  // Foglalás lezárása / lemondása
-  const handleBookingAction = async (bookingId: string, action: 'complete' | 'cancel' | 'no_show') => {
+  const handleBookingAction = async (bookingId: string, action: 'complete' | 'cancel' | 'no_show', guestName: string) => {
+    if (action === 'cancel' && !window.confirm(`Biztosan lemondod ${guestName} időpontját?`)) return;
+    if (action === 'complete' && !window.confirm(`Lezárod ${guestName} kezelését és jóváírod a hűségpontokat?`)) return;
+
     setStatusMessage(null);
     const res = await fetch('/api/admin/bookings', {
       method: 'POST',
@@ -263,7 +292,6 @@ export const SalonAdmin: React.FC = () => {
     if (res.ok) loadAdminWorkspace();
   };
 
-  // QR Olvasó & Vendégkeresés
   const startScanner = () => {
     setScanning(true);
     setTimeout(() => {
@@ -281,13 +309,14 @@ export const SalonAdmin: React.FC = () => {
           () => {}
         ).catch(() => {
           setScanning(false);
-          setStatusMessage({ type: 'error', text: 'Kamera nem indítható – keress telefonszám vagy név alapján!' });
+          setStatusMessage({ type: 'error', text: 'Kamera nem indítható – válaszd ki a vendéget a listából vagy keress név/telefon alapján!' });
         });
       }
     }, 100);
   };
 
   const lookupGuest = async (queryText: string) => {
+    if (!queryText.trim()) return;
     setStatusMessage(null);
     setClientPinView(null);
     const res = await fetch(`/api/admin/points?q=${encodeURIComponent(queryText.trim())}`);
@@ -299,6 +328,14 @@ export const SalonAdmin: React.FC = () => {
       setScannedUser(null);
       setStatusMessage({ type: 'error', text: data.error || 'Nem található vendég.' });
     }
+  };
+
+  const handleBackToGuestList = () => {
+    setScannedUser(null);
+    setUserHistory([]);
+    setClientPinView(null);
+    setRedeemAmount('');
+    setStatusMessage(null);
   };
 
   const handleEarnPoints = async () => {
@@ -341,11 +378,12 @@ export const SalonAdmin: React.FC = () => {
     if (res.ok) {
       setRedeemAmount('');
       lookupGuest(scannedUser.qr_token);
+      loadAdminWorkspace();
     }
   };
 
   const handleRevokeLog = async (logId: number) => {
-    if (!scannedUser || !window.confirm('Biztosan sztornózod ezt a pontjóváírást?')) return;
+    if (!scannedUser || !window.confirm('Biztosan sztornózod (visszavonod) ezt a pontjóváírást?')) return;
     const res = await fetch('/api/admin/points', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -353,7 +391,10 @@ export const SalonAdmin: React.FC = () => {
     });
     const data = await res.json();
     setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
-    if (res.ok) lookupGuest(scannedUser.qr_token);
+    if (res.ok) {
+      lookupGuest(scannedUser.qr_token);
+      loadAdminWorkspace();
+    }
   };
 
   const handleCreateGuest = async (e: React.FormEvent) => {
@@ -375,7 +416,12 @@ export const SalonAdmin: React.FC = () => {
     if (res.ok && data.success) {
       setStatusMessage({ type: 'success', text: `${newGuestName} klubkártyája létrehozva!` });
       setShowAddGuest(false);
+      setNewGuestName('');
+      setNewGuestPhone('');
+      setNewGuestEmail('');
+      setNewGuestBirth('');
       lookupGuest(data.user.qr_token);
+      loadAdminWorkspace();
     } else {
       setStatusMessage({ type: 'error', text: data.error });
     }
@@ -421,6 +467,7 @@ export const SalonAdmin: React.FC = () => {
   };
 
   const handleDeleteOverride = async (overrideId: number) => {
+    if (!window.confirm('Törlöd ezt a naptár bejegyzést?')) return;
     const res = await fetch('/api/admin/schedule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -429,36 +476,40 @@ export const SalonAdmin: React.FC = () => {
     if (res.ok) loadAdminWorkspace();
   };
 
-  const handleAddStaff = async (e: React.FormEvent) => {
+  const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch('/api/admin/schedule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'upsert_staff',
+        id: editStaffId || undefined,
         name: newStaffName,
         title: newStaffTitle,
-        pin: newStaffPin,
-        role: 'staff',
+        pin: newStaffPin || undefined,
+        role: editStaffId === 'reka' ? 'admin' : 'staff',
       }),
     });
     const data = await res.json();
     setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
     if (res.ok) {
+      setEditStaffId(null);
       setNewStaffName('');
       setNewStaffTitle('');
+      setNewStaffPin('');
       loadAdminWorkspace();
       loadSessionAndStaff();
     }
   };
 
-  const handleAddService = async (e: React.FormEvent) => {
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch('/api/admin/schedule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'upsert_service',
+        id: editSvcId || undefined,
         name: newSvcName,
         category: newSvcCat,
         durationMin: Number(newSvcDur),
@@ -467,12 +518,13 @@ export const SalonAdmin: React.FC = () => {
         pointsRedeemable: newSvcEligible,
         exclusiveGroup: newSvcExcl || null,
         scheduleMode: newSvcSchedMode,
-        assignedStaffIds: ['reka'],
+        assignedStaffIds: newSvcStaffIds.length > 0 ? newSvcStaffIds : ['reka'],
       }),
     });
     const data = await res.json();
     setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
     if (res.ok) {
+      setEditSvcId(null);
       setNewSvcName('');
       loadAdminWorkspace();
     }
@@ -484,13 +536,14 @@ export const SalonAdmin: React.FC = () => {
     if (res.ok && data.summary) {
       setStatusMessage({
         type: 'success',
-        text: `Cron lefutott (${data.summary.simulatedDate}): ${data.summary.birthdaysCredited} szülinap, ${data.summary.bookingRemindersSent} foglalás emlékeztető, ${data.summary.expiryWarningsSent} lejárati levél.`,
+        text: `Napi ellenőrzés lefutott (${data.summary.simulatedDate}): ${data.summary.birthdaysCredited} szülinap, ${data.summary.bookingRemindersSent} foglalás emlékeztető, ${data.summary.expiryWarningsSent} lejárati levél.`,
       });
       loadAdminWorkspace();
     }
   };
 
   const handleDemoSeed = async (action: 'seed' | 'clear') => {
+    if (action === 'clear' && !window.confirm('Biztosan törlöd az összes demo mintaadatot?')) return;
     setStatusMessage(null);
     const res = await fetch('/api/admin/demo-seed', {
       method: 'POST',
@@ -505,13 +558,45 @@ export const SalonAdmin: React.FC = () => {
     }
   };
 
+  // Segédszámítások a pofonegyszerű Hűségpulthoz
+  const selectedEarnService = services.find((s) => s.id === earnServiceId);
+  const earnIsEligible = selectedEarnService ? selectedEarnService.points_eligible === 1 : true;
+  const expectedEarnPoints = earnIsEligible ? Math.floor((Number(earnAmount || 0) * 0.5) / 10) : 0;
+
+  const selectedRedeemService = services.find((s) => s.id === redeemServiceId);
+  const redeemAllowedForService = selectedRedeemService ? selectedRedeemService.points_redeemable === 1 : true;
+  const userPts = Number(scannedUser?.points_balance || 0);
+  const svcPrice = selectedRedeemService ? selectedRedeemService.price : 20000;
+  const maxRedeemableForService =
+    !redeemAllowedForService || userPts < 10000
+      ? 0
+      : userPts > 50000
+        ? Math.min(userPts, Math.floor(svcPrice * 0.5))
+        : Math.min(userPts, svcPrice);
+
+  // Szűrt foglalások
+  const filteredBookings = bookings.filter((b) =>
+    bookingStatusFilter === 'all' ? true : b.status === bookingStatusFilter
+  );
+
+  // Szűrt vendéglista keresőhöz
+  const filteredRecentGuests = recentGuests.filter((g) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      g.name.toLowerCase().includes(q) ||
+      (g.phone || '').includes(q) ||
+      (g.email || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="admin-page-wrapper">
       <div className="admin-container admin-wide">
         <div className="admin-nav-bar">
           <a href="/" className="back-link">
             <ArrowLeft size={16} />
-            <span>Weboldal</span>
+            <span>Vissza a weboldalra</span>
           </a>
           {session && (
             <div className="admin-user-pill">
@@ -525,7 +610,7 @@ export const SalonAdmin: React.FC = () => {
           <div className="pin-card">
             <div className="pin-icon-badge"><KeyRound size={26} /></div>
             <h1>Szalon Admin & Szakember Belépés</h1>
-            <p>Válaszd ki a neved és add meg a PIN kódodat. (Teszt PIN-ek: Réka <code>2026</code>, Csilla <code>1111</code>, Vivi <code>2222</code>)</p>
+            <p>Válaszd ki a neved és írd be a 4 jegyű PIN kódod. (Teszt PIN: Réka <code>2026</code>, Csilla <code>1111</code>, Vivi <code>2222</code>)</p>
 
             {statusMessage && (
               <div className={`status-alert ${statusMessage.type}`}>{statusMessage.text}</div>
@@ -572,7 +657,8 @@ export const SalonAdmin: React.FC = () => {
             {statusMessage && (
               <div className={`status-alert ${statusMessage.type}`}>
                 {statusMessage.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-                <span>{statusMessage.text}</span>
+                <span style={{ flex: 1 }}>{statusMessage.text}</span>
+                <button onClick={() => setStatusMessage(null)} className="alert-dismiss-btn" aria-label="Bezárás"><X size={14} /></button>
               </div>
             )}
 
@@ -606,33 +692,60 @@ export const SalonAdmin: React.FC = () => {
             {activeTab === 'bookings' && (
               <div className="admin-card-panel" data-testid="admin-bookings-panel">
                 <div className="panel-head-row">
-                  <h2>{session.role === 'admin' ? 'Szalon Foglalások (Mindenki)' : `Saját Időpontjaim (${session.name})`}</h2>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <h2>{session.role === 'admin' ? 'Szalon Időpontok' : `Saját Időpontjaim (${session.name})`}</h2>
+                  <div className="bk-filters-row">
+                    <div className="status-filter-pills">
+                      <button
+                        type="button"
+                        className={bookingStatusFilter === 'confirmed' ? 'active' : ''}
+                        onClick={() => setBookingStatusFilter('confirmed')}
+                      >
+                        Aktív ({bookings.filter((b) => b.status === 'confirmed').length})
+                      </button>
+                      <button
+                        type="button"
+                        className={bookingStatusFilter === 'completed' ? 'active' : ''}
+                        onClick={() => setBookingStatusFilter('completed')}
+                      >
+                        Teljesített
+                      </button>
+                      <button
+                        type="button"
+                        className={bookingStatusFilter === 'all' ? 'active' : ''}
+                        onClick={() => setBookingStatusFilter('all')}
+                      >
+                        Összes
+                      </button>
+                    </div>
                     {session.role === 'admin' && (
-                      <>
-                        <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline" title="Minta vendégek, foglalások és emailek betöltése">
-                          ✨ Demo adatok betöltése
-                        </button>
-                        <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="compact-select">
-                          <option value="">Minden szakember</option>
-                          {allStaff.map((s) => (
-                            <option key={s.id} value={s.id}>{s.name}</option>
-                          ))}
-                        </select>
-                      </>
+                      <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="compact-select">
+                        <option value="">Minden szakember</option>
+                        {allStaff.map((s) => (
+                          <option key={s.id} value={s.id}>{s.name}</option>
+                        ))}
+                      </select>
                     )}
                   </div>
                 </div>
 
-                {bookings.length === 0 ? (
-                  <p className="empty-text">Nincs megjeleníthető foglalás.</p>
+                {filteredBookings.length === 0 ? (
+                  <div className="empty-state-box">
+                    <p>Nincs megjeleníthető időpont ebben a nézetben.</p>
+                    {session.role === 'admin' && bookings.length === 0 && (
+                      <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline">
+                        ✨ Minta foglalások betöltése kipróbáláshoz
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="admin-bookings-list">
-                    {bookings.map((b) => (
+                    {filteredBookings.map((b) => (
                       <div key={b.id} className={`admin-bk-card st-${b.status}`}>
                         <div className="bk-card-main">
                           <div className="bk-time-badge">{b.booking_date} • {b.start_time}–{b.end_time}</div>
-                          <strong>{b.guest_name}</strong> ({b.guest_phone})
+                          <div className="bk-guest-title">
+                            <strong>{b.guest_name}</strong> • <a href={`tel:${b.guest_phone}`} className="bk-phone-link">{b.guest_phone}</a>
+                          </div>
                           <div className="bk-meta-line">
                             <span>Szakember: <strong>{b.staff_name}</strong></span> • <span>{Number(b.total_price).toLocaleString('hu-HU')} Ft</span>
                           </div>
@@ -643,15 +756,21 @@ export const SalonAdmin: React.FC = () => {
                         <div className="bk-card-actions">
                           {b.status === 'confirmed' ? (
                             <>
-                              <button onClick={() => handleBookingAction(b.id, 'complete')} className="btn-sm-gold">
+                              <button onClick={() => handleBookingAction(b.id, 'complete', b.guest_name)} className="btn-sm-gold">
                                 ✓ Teljesítve (+Pont)
                               </button>
-                              <button onClick={() => handleBookingAction(b.id, 'cancel')} className="btn-sm-red">
+                              <button onClick={() => handleBookingAction(b.id, 'cancel', b.guest_name)} className="btn-sm-red">
                                 Lemondás
                               </button>
                             </>
                           ) : (
-                            <span className="bk-status-pill">{b.status === 'completed' ? 'Teljesítve' : b.status === 'cancelled' ? 'Lemondva' : 'Nem jött'}</span>
+                            <span className="bk-status-pill">
+                              {b.status === 'completed'
+                                ? `✓ Teljesítve${b.points_awarded ? ` (+${b.points_awarded} pt)` : ''}`
+                                : b.status === 'cancelled'
+                                  ? 'Lemondva'
+                                  : 'Nem jelent meg'}
+                            </span>
                           )}
                         </div>
                       </div>
@@ -664,69 +783,40 @@ export const SalonAdmin: React.FC = () => {
             {/* 2. FÜL: HŰSÉGKÁRTYA PULT */}
             {activeTab === 'loyalty' && (
               <div className="admin-card-panel">
-                <div className="panel-head-row">
-                  <h2>Hűségkártya 2.0 Pult</h2>
-                  <button className="btn-sm-outline" onClick={() => setShowAddGuest((p) => !p)}>
-                    <UserPlus size={14} /> Új vendég
-                  </button>
-                </div>
-
-                {showAddGuest && (
-                  <form onSubmit={handleCreateGuest} className="sub-form-box">
-                    <h4>Új klubtag felvétele</h4>
-                    <input placeholder="Név" value={newGuestName} onChange={(e) => setNewGuestName(e.target.value)} required />
-                    <input placeholder="Telefonszám (06...)" value={newGuestPhone} onChange={(e) => setNewGuestPhone(e.target.value)} required />
-                    <input type="email" placeholder="E-mail cím" value={newGuestEmail} onChange={(e) => setNewGuestEmail(e.target.value)} required />
-                    <input type="date" value={newGuestBirth} onChange={(e) => setNewGuestBirth(e.target.value)} required />
-                    <input placeholder="4 jegyű PIN (pl. 1234)" value={newGuestPin} onChange={(e) => setNewGuestPin(e.target.value)} required />
-                    <button type="submit" className="btn-sm-gold">Kártya létrehozása</button>
-                  </form>
-                )}
-
-                <div className="search-scan-row">
-                  <input
-                    type="text"
-                    placeholder="Név, telefon, email vagy QR token..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                  <button onClick={() => lookupGuest(searchQuery)} className="btn-sm-gold"><Search size={15} /> Keresés</button>
-                  <button onClick={startScanner} className="btn-sm-outline"><Camera size={15} /> QR</button>
-                </div>
-
-                {scanning && <div id="qr-reader" style={{ width: '100%', marginTop: 10 }} />}
-
-                {!scannedUser && recentGuests.length > 0 && (
-                  <div className="recent-guests-strip">
-                    <div className="rg-label">Regisztrált klubtagok (kattints a megnyitáshoz):</div>
-                    <div className="rg-pills">
-                      {recentGuests.map((g) => (
-                        <button key={g.id} type="button" className="rg-pill" onClick={() => lookupGuest(g.qr_token)}>
-                          <strong>{g.name}</strong> • {g.tier_label} ({g.points_balance.toLocaleString('hu-HU')} pt)
-                        </button>
-                      ))}
+                {scannedUser ? (
+                  /* VENDÉG RÉSZLET NÉZET – EGYÉRTELMŰ VISSZA GOMBBAL */
+                  <div className="scanned-user-panel" style={{ marginTop: 0, borderTop: 'none', paddingTop: 0 }}>
+                    <div className="su-top-back-bar">
+                      <button type="button" onClick={handleBackToGuestList} className="btn-back-guests" data-testid="loyalty-back-btn">
+                        <ArrowLeft size={16} />
+                        <span>Vissza a vendégekhez</span>
+                      </button>
                     </div>
-                  </div>
-                )}
 
-                {scannedUser && (
-                  <div className="scanned-user-panel">
                     <div className="su-header">
                       <div>
-                        <strong>{scannedUser.name}</strong> ({scannedUser.phone})
-                        <div className="su-sub">{scannedUser.email} • Születésnap: {scannedUser.birth_date || 'Nincs'}</div>
+                        <strong className="su-big-name">{scannedUser.name}</strong>
+                        <div className="su-sub">{scannedUser.phone} • {scannedUser.email} • Szülinap: {scannedUser.birth_date || 'Nincs megadva'}</div>
                       </div>
                       <span className="tier-tag-admin"><Award size={14} /> {scannedUser.tier_label}</span>
                     </div>
 
                     <div className="su-stats-grid">
-                      <div><span>Egyenleg:</span><strong>{scannedUser.points_balance.toLocaleString('hu-HU')} pt</strong></div>
-                      <div><span>Összes költés:</span><strong>{scannedUser.total_spent.toLocaleString('hu-HU')} Ft</strong></div>
+                      <div>
+                        <span>Beváltható egyenleg</span>
+                        <strong>{scannedUser.points_balance.toLocaleString('hu-HU')} pt</strong>
+                        <small>= {scannedUser.points_balance.toLocaleString('hu-HU')} Ft kedvezmény</small>
+                      </div>
+                      <div>
+                        <span>Összesített költés</span>
+                        <strong>{scannedUser.total_spent.toLocaleString('hu-HU')} Ft</strong>
+                        <small>{scannedUser.next_tier_label ? `Még ${(scannedUser.remaining_to_next_huf || 0).toLocaleString('hu-HU')} Ft → ${scannedUser.next_tier_label}` : 'Maximális Platina szint ✨'}</small>
+                      </div>
                     </div>
 
-                    {/* Pontjóváírás */}
+                    {/* 1. Pontjóváírás */}
                     <div className="su-action-box">
-                      <h4>1. Pont jóváírás (+5% jogosult kezelésre)</h4>
+                      <h4>1. Pont jóváírás kezelés után</h4>
                       <div className="su-row">
                         <select
                           value={earnServiceId}
@@ -738,7 +828,7 @@ export const SalonAdmin: React.FC = () => {
                         >
                           {services.map((s) => (
                             <option key={s.id} value={s.id}>
-                              {s.name} ({s.price} Ft){s.points_eligible === 0 ? ' [NEM PONTOZOTT]' : ''}
+                              {s.name} ({s.price.toLocaleString('hu-HU')} Ft)
                             </option>
                           ))}
                         </select>
@@ -750,30 +840,59 @@ export const SalonAdmin: React.FC = () => {
                         />
                         <button onClick={handleEarnPoints} className="btn-sm-gold">Jóváírás</button>
                       </div>
+                      <div className={`su-calc-hint ${earnIsEligible ? 'ok' : 'warn'}`}>
+                        <Info size={14} />
+                        {earnIsEligible
+                          ? `Ehhez az összeghez +${expectedEarnPoints.toLocaleString('hu-HU')} pont jár.`
+                          : 'Dióda lézeres és esztétikai kezelések után a szabályzat szerint 0 pont jár.'}
+                      </div>
                     </div>
 
-                    {/* Pontbeváltás */}
+                    {/* 2. Pontbeváltás */}
                     <div className="su-action-box">
-                      <h4>2. Pont beváltás (min. 10 000 pt, lézer/esztétika kizárva)</h4>
+                      <h4>2. Pont beváltás (kedvezmény adása)</h4>
                       <div className="su-row">
                         <select value={redeemServiceId} onChange={(e) => setRedeemServiceId(e.target.value)}>
                           {services.map((s) => (
                             <option key={s.id} value={s.id}>
-                              {s.name} ({s.price} Ft){s.points_redeemable === 0 ? ' [TILTOTT]' : ''}
+                              {s.name} ({s.price.toLocaleString('hu-HU')} Ft)
                             </option>
                           ))}
                         </select>
                         <input
                           type="number"
-                          placeholder="Beváltandó pt"
+                          placeholder="Pont (Ft)"
                           value={redeemAmount}
+                          disabled={maxRedeemableForService === 0}
                           onChange={(e) => setRedeemAmount(e.target.value)}
                         />
-                        <button onClick={handleRedeemPoints} className="btn-sm-outline"><Gift size={14} /> Beváltás</button>
+                        {maxRedeemableForService > 0 && (
+                          <button
+                            type="button"
+                            className="btn-sm-outline"
+                            onClick={() => setRedeemAmount(String(maxRedeemableForService))}
+                          >
+                            Max ({maxRedeemableForService.toLocaleString('hu-HU')})
+                          </button>
+                        )}
+                        <button
+                          onClick={handleRedeemPoints}
+                          className="btn-sm-gold"
+                          disabled={maxRedeemableForService === 0 || !redeemAmount}
+                        >
+                          <Gift size={14} /> Beváltás
+                        </button>
+                      </div>
+                      <div className={`su-calc-hint ${maxRedeemableForService > 0 ? 'ok' : 'warn'}`}>
+                        <Info size={14} />
+                        {!redeemAllowedForService
+                          ? 'Dióda lézeres vagy esztétikai kezelésre nem váltható be pont.'
+                          : userPts < 10000
+                            ? `Még ${(10000 - userPts).toLocaleString('hu-HU')} pont hiányzik a 10 000 pontos beváltási minimumhoz.`
+                            : `Erre a kezelésre legfeljebb ${maxRedeemableForService.toLocaleString('hu-HU')} pont váltható be.`}
                       </div>
                     </div>
 
-                    {/* PIN & Előzmények + Sztornó */}
                     <div className="su-pin-row">
                       <button
                         className="btn-sm-outline"
@@ -787,23 +906,101 @@ export const SalonAdmin: React.FC = () => {
                           if (d.success) setClientPinView(d.current_pin);
                         }}
                       >
-                        <KeyRound size={13} /> PIN megtekintése
+                        <KeyRound size={13} /> Vendég PIN kódjának megnézése
                       </button>
-                      {clientPinView && <code>Vendég PIN: {clientPinView}</code>}
+                      {clientPinView && <code>PIN: {clientPinView}</code>}
                     </div>
 
                     <div className="su-history">
-                      <h4>Előzmények (Sztornó lehetőséggel)</h4>
-                      {userHistory.map((h) => (
-                        <div key={h.id} className="su-hist-row">
-                          <span>{h.created_at?.slice(0, 10)} • {h.service_name || h.note} (<strong>{h.points_delta >= 0 ? `+${h.points_delta}` : h.points_delta} pt</strong>)</span>
-                          {h.action === 'EARN' && (
-                            <button onClick={() => handleRevokeLog(h.id)} className="btn-xs-red"><RotateCcw size={12} /> Sztornó</button>
-                          )}
-                        </div>
-                      ))}
+                      <h4>Ponttörténet</h4>
+                      {userHistory.length === 0 ? (
+                        <p className="empty-text">Még nincs pontmozgás.</p>
+                      ) : (
+                        userHistory.map((h) => (
+                          <div key={h.id} className="su-hist-row">
+                            <span>
+                              {h.created_at?.slice(0, 10)} • {h.service_name || h.note}{' '}
+                              (<strong>{h.points_delta >= 0 ? `+${h.points_delta}` : h.points_delta} pt</strong>)
+                            </span>
+                            {h.action === 'EARN' && (
+                              <button onClick={() => handleRevokeLog(h.id)} className="btn-xs-red">
+                                <RotateCcw size={12} /> Sztornó
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
+                ) : (
+                  /* VENDÉGLISTA & KERESÉS NÉZET */
+                  <>
+                    <div className="panel-head-row">
+                      <h2>Hűségkártya Pult – Vendég kiválasztása</h2>
+                      <button className="btn-sm-gold" onClick={() => setShowAddGuest((p) => !p)}>
+                        <UserPlus size={14} /> {showAddGuest ? 'Mégse' : 'Új vendég felvétele'}
+                      </button>
+                    </div>
+
+                    {showAddGuest && (
+                      <form onSubmit={handleCreateGuest} className="sub-form-box">
+                        <h4>Új klubtag regisztrálása</h4>
+                        <div className="ov-form-grid">
+                          <input placeholder="Teljes név" value={newGuestName} onChange={(e) => setNewGuestName(e.target.value)} required />
+                          <input placeholder="Telefonszám (pl. 06 30 ...)" value={newGuestPhone} onChange={(e) => setNewGuestPhone(e.target.value)} required />
+                          <input type="email" placeholder="E-mail cím" value={newGuestEmail} onChange={(e) => setNewGuestEmail(e.target.value)} required />
+                          <input type="date" title="Születési dátum" value={newGuestBirth} onChange={(e) => setNewGuestBirth(e.target.value)} required />
+                          <input placeholder="4 jegyű PIN (pl. 1234)" value={newGuestPin} onChange={(e) => setNewGuestPin(e.target.value)} required />
+                        </div>
+                        <button type="submit" className="btn-sm-gold" style={{ alignSelf: 'flex-start' }}>Kártya létrehozása</button>
+                      </form>
+                    )}
+
+                    <div className="search-scan-row">
+                      <div className="search-input-wrap">
+                        <input
+                          type="text"
+                          placeholder="Keress névre, telefonszámra vagy e-mailre..."
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') lookupGuest(searchQuery);
+                          }}
+                        />
+                        {searchQuery && (
+                          <button type="button" className="clear-search-btn" onClick={() => setSearchQuery('')} aria-label="Törlés">
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+                      <button onClick={() => lookupGuest(searchQuery)} className="btn-sm-gold"><Search size={15} /> Keresés</button>
+                      <button onClick={startScanner} className="btn-sm-outline"><Camera size={15} /> QR Beolvasás</button>
+                    </div>
+
+                    {scanning && <div id="qr-reader" style={{ width: '100%', marginTop: 10 }} />}
+
+                    <div className="recent-guests-strip">
+                      <div className="rg-label">Klubtagok ({filteredRecentGuests.length} fő) — kattints rá a kezeléshez:</div>
+                      {filteredRecentGuests.length === 0 ? (
+                        <p className="empty-text">Nincs találat.</p>
+                      ) : (
+                        <div className="rg-cards-grid">
+                          {filteredRecentGuests.map((g) => (
+                            <button key={g.id} type="button" className="rg-guest-card" onClick={() => lookupGuest(g.qr_token)}>
+                              <div>
+                                <strong>{g.name}</strong>
+                                <div className="rg-sub">{g.phone}</div>
+                              </div>
+                              <div className="rg-right">
+                                <span className="rg-pts">{g.points_balance.toLocaleString('hu-HU')} pt</span>
+                                <span className="rg-tier">{g.tier_label}</span>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             )}
@@ -812,13 +1009,14 @@ export const SalonAdmin: React.FC = () => {
             {activeTab === 'schedule' && (
               <div className="admin-card-panel">
                 <div className="panel-head-row">
-                  <h2>Munkaidő Beosztás</h2>
+                  <h2>Heti Alap Munkarend</h2>
                   {session.role === 'admin' && (
-                    <select value={editScheduleStaffId} onChange={(e) => setEditScheduleStaffId(e.target.value)}>
+                    <select value={editScheduleStaffId} onChange={(e) => setEditScheduleStaffId(e.target.value)} className="compact-select">
                       {allStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
                   )}
                 </div>
+                <p className="helper-note">Pipáld ki, melyik napokon dolgozol alapból, és állítsd be a munkaidő kezdetét és végét!</p>
                 <div className="weekly-grid">
                   {scheduleDraft.map((d, i) => (
                     <div key={d.day_of_week} className="weekly-row">
@@ -858,23 +1056,24 @@ export const SalonAdmin: React.FC = () => {
                     </div>
                   ))}
                 </div>
-                <button onClick={handleSaveSchedule} className="btn-sm-gold" style={{ marginTop: 12 }}>
-                  Beosztás mentése
+                <button onClick={handleSaveSchedule} className="btn-sm-gold" style={{ marginTop: 14 }}>
+                  Munkarend mentése
                 </button>
               </div>
             )}
 
-            {/* 4. FÜL: SZABADSÁGOK (PIROS), ÜNNEPNAPOK (ZÖLD), KIEMELT NAPOK (ARANY) - CSAK RÉKA */}
+            {/* 4. FÜL: SZABADSÁGOK (PIROS), ÜNNEPNAPOK (ZÖLD), KIEMELT NAPOK (ARANY) */}
             {activeTab === 'overrides' && session.role === 'admin' && (
               <div className="admin-card-panel" data-testid="admin-overrides-panel">
-                <h2>Szabadságok (Piros), Ünnepnapok (Zöld) & Kiemelt Napok (Arany)</h2>
+                <h2>Szabadságok, Ünnepnapok & Kiemelt Napok</h2>
+                <p className="helper-note">Itt tudsz piros szabadság-napokat, zöld ünnepnapokat, illetve vasárnapi Dióda lézer / szombati Esztétika napokat megnyitni.</p>
                 <form onSubmit={handleAddOverride} className="sub-form-box">
                   <div className="ov-form-grid">
                     <input type="date" value={ovDate} onChange={(e) => setOvDate(e.target.value)} required />
                     <select value={ovType} onChange={(e) => setOvType(e.target.value as any)}>
-                      <option value="vacation">🔴 Szabadság (Piros)</option>
-                      <option value="holiday">🟢 Ünnepnap / Zárva (Zöld)</option>
-                      <option value="special_open_day">🟡 Kiemelt nap (Lézer vasárnap / Esztétika szombat)</option>
+                      <option value="vacation">🔴 Szabadság (Piros – Zárva)</option>
+                      <option value="holiday">🟢 Ünnepnap (Zöld – Zárva)</option>
+                      <option value="special_open_day">🟡 Kiemelt nap (Lézer / Esztétika)</option>
                     </select>
                     {ovType !== 'holiday' && (
                       <select value={ovStaffId} onChange={(e) => setOvStaffId(e.target.value)}>
@@ -893,127 +1092,218 @@ export const SalonAdmin: React.FC = () => {
                     )}
                     <input placeholder="Megnevezés (pl. Réka szabadság)" value={ovTitle} onChange={(e) => setOvTitle(e.target.value)} required />
                   </div>
-                  <button type="submit" className="btn-sm-gold">Hozzáadás a naptárhoz</button>
+                  <button type="submit" className="btn-sm-gold" style={{ alignSelf: 'flex-start' }}>Hozzáadás a naptárhoz</button>
                 </form>
 
                 <div className="ov-list">
                   {overrides.map((o) => (
                     <div key={o.id} className={`ov-row ov-${o.type}`}>
                       <span>
-                        <strong>{o.override_date}</strong> • {o.title} ({o.type === 'holiday' ? 'Zöld ünnep' : o.type === 'vacation' ? 'Piros szabadság' : `Arany: ${o.service_category}`})
+                        <strong>{o.override_date}</strong> • {o.title}
                       </span>
-                      <button onClick={() => handleDeleteOverride(o.id)} className="btn-xs-red"><Trash2 size={14} /></button>
+                      <button onClick={() => handleDeleteOverride(o.id)} className="btn-xs-red" title="Törlés"><Trash2 size={14} /></button>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* 5. FÜL: CSAPAT & KEZELÉSEK - CSAK RÉKA */}
+            {/* 5. FÜL: CSAPAT & KEZELÉSEK */}
             {activeTab === 'catalog' && session.role === 'admin' && (
               <div className="admin-card-panel" data-testid="admin-catalog-panel">
                 <div className="panel-head-row">
-                  <h2>Csapat & Kezelések Kezelése</h2>
-                  <button onClick={handleSetupDb} className="btn-sm-outline"><Database size={14} /> DB Séma Frissítés</button>
+                  <h2>Csapat & Kezelések Beállítása</h2>
+                  <button onClick={handleSetupDb} className="btn-sm-outline"><Database size={14} /> Adatbázis ellenőrzése</button>
                 </div>
 
-                <h3>Csapattagok ({allStaff.length})</h3>
-                <div className="ov-list">
+                <h3>Csapattagok ({allStaff.length} fő)</h3>
+                <div className="ov-list" style={{ marginBottom: 12 }}>
                   {allStaff.map((s) => (
                     <div key={s.id} className="ov-row">
                       <span><strong>{s.name}</strong> — {s.title} ({s.role === 'admin' ? 'Főadmin' : 'Szakember'})</span>
+                      <button
+                        type="button"
+                        className="btn-sm-outline"
+                        onClick={() => {
+                          setEditStaffId(s.id);
+                          setNewStaffName(s.name);
+                          setNewStaffTitle(s.title);
+                          setNewStaffPin('');
+                        }}
+                      >
+                        <Pencil size={13} /> Szerkesztés
+                      </button>
                     </div>
                   ))}
                 </div>
-                <form onSubmit={handleAddStaff} className="sub-form-box">
-                  <h4>+ Új csapattag hozzáadása</h4>
+                <form onSubmit={handleSaveStaff} className="sub-form-box">
+                  <h4>{editStaffId ? `✏️ ${newStaffName} adatainak szerkesztése` : '+ Új csapattag hozzáadása'}</h4>
                   <div className="ov-form-grid">
                     <input placeholder="Név" value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} required />
-                    <input placeholder="Szerepkör leírás (pl. Masszőr)" value={newStaffTitle} onChange={(e) => setNewStaffTitle(e.target.value)} />
-                    <input placeholder="Kezdő PIN (pl. 3333)" value={newStaffPin} onChange={(e) => setNewStaffPin(e.target.value)} />
+                    <input placeholder="Titulus (pl. Kozmetikus)" value={newStaffTitle} onChange={(e) => setNewStaffTitle(e.target.value)} />
+                    <input placeholder={editStaffId ? 'Új PIN (üresen maradhat)' : 'Kezdő PIN (pl. 3333)'} value={newStaffPin} onChange={(e) => setNewStaffPin(e.target.value)} />
                   </div>
-                  <button type="submit" className="btn-sm-gold">Csapattag felvétele</button>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="submit" className="btn-sm-gold">{editStaffId ? 'Módosítás mentése' : 'Csapattag felvétele'}</button>
+                    {editStaffId && (
+                      <button
+                        type="button"
+                        className="btn-sm-outline"
+                        onClick={() => {
+                          setEditStaffId(null);
+                          setNewStaffName('');
+                          setNewStaffTitle('');
+                          setNewStaffPin('');
+                        }}
+                      >
+                        Mégse
+                      </button>
+                    )}
+                  </div>
                 </form>
 
-                <h3 style={{ marginTop: 18 }}>Kezelések ({services.length})</h3>
-                <div className="ov-list">
+                <h3 style={{ marginTop: 22 }}>Kezelések & Árak ({services.length} db)</h3>
+                <div className="ov-list" style={{ marginBottom: 12 }}>
                   {services.map((sv) => (
                     <div key={sv.id} className="ov-row">
                       <span>
-                        <strong>{sv.name}</strong> ({sv.duration_min} p • {sv.price} Ft)
-                        {sv.points_eligible === 0 && ' [Nem pontozott]'}
-                        {sv.exclusive_group && ` [Ütközés: ${sv.exclusive_group}]`}
-                        {sv.schedule_mode === 'specific_dates' && ' [Kiemelt napokon]'}
-                        {' '}({staffServices.filter((p) => p.service_id === sv.id).map((p) => p.staff_id).join(', ')})
+                        <strong>{sv.name}</strong> • {sv.duration_min} perc • <strong>{sv.price.toLocaleString('hu-HU')} Ft</strong>
+                        <div className="bk-meta-line">
+                          {sv.points_eligible === 1 ? '+Pont jár' : 'Pontmentes'} •{' '}
+                          {sv.schedule_mode === 'specific_dates' ? 'Csak kiemelt napon' : 'Általános munkarend'}
+                          {sv.exclusive_group === 'ems_massage' ? ' • EMS/Masszázs ütközés' : ''}
+                          {' '}• Végzi: {staffServices.filter((p) => p.service_id === sv.id).map((p) => allStaff.find((s) => s.id === p.staff_id)?.name || p.staff_id).join(', ')}
+                        </div>
                       </span>
+                      <button
+                        type="button"
+                        className="btn-sm-outline"
+                        onClick={() => {
+                          setEditSvcId(sv.id);
+                          setNewSvcName(sv.name);
+                          setNewSvcCat(sv.category);
+                          setNewSvcDur(String(sv.duration_min));
+                          setNewSvcPrice(String(sv.price));
+                          setNewSvcEligible(sv.points_eligible === 1);
+                          setNewSvcExcl(sv.exclusive_group || '');
+                          setNewSvcSchedMode(sv.schedule_mode);
+                          setNewSvcStaffIds(staffServices.filter((p) => p.service_id === sv.id).map((p) => p.staff_id));
+                        }}
+                      >
+                        <Pencil size={13} /> Szerkesztés
+                      </button>
                     </div>
                   ))}
                 </div>
 
-                <form onSubmit={handleAddService} className="sub-form-box">
-                  <h4>+ Új kezelés felvétele</h4>
+                <form onSubmit={handleSaveService} className="sub-form-box">
+                  <h4>{editSvcId ? `✏️ ${newSvcName} szerkesztése` : '+ Új kezelés felvétele'}</h4>
                   <div className="ov-form-grid">
                     <input placeholder="Kezelés neve" value={newSvcName} onChange={(e) => setNewSvcName(e.target.value)} required />
                     <select value={newSvcCat} onChange={(e) => setNewSvcCat(e.target.value)}>
                       <option value="kozmetika">Kozmetika</option>
                       <option value="arckezeles">Arckezelés</option>
+                      <option value="szem">Szem & Szemöldök</option>
+                      <option value="gyanta">Gyanta</option>
+                      <option value="smink">Smink</option>
                       <option value="masszazs">Masszázs</option>
                       <option value="test_ems">EMS</option>
                       <option value="lezer">Dióda lézer</option>
                       <option value="esztetika">Esztétika</option>
                     </select>
-                    <input type="number" placeholder="Perc" value={newSvcDur} onChange={(e) => setNewSvcDur(e.target.value)} required />
+                    <input type="number" placeholder="Időtartam (perc)" value={newSvcDur} onChange={(e) => setNewSvcDur(e.target.value)} required />
                     <input type="number" placeholder="Ár (Ft)" value={newSvcPrice} onChange={(e) => setNewSvcPrice(e.target.value)} required />
                     <select value={newSvcSchedMode} onChange={(e) => setNewSvcSchedMode(e.target.value as any)}>
-                      <option value="regular">Heti munkarend szerint</option>
+                      <option value="regular">Normál heti munkarend</option>
                       <option value="specific_dates">Csak kiemelt napokon</option>
                     </select>
-                    <input placeholder="Ütközési csoport (pl. ems_massage)" value={newSvcExcl} onChange={(e) => setNewSvcExcl(e.target.value)} />
-                    <label className="wk-day-chk">
-                      <input type="checkbox" checked={newSvcEligible} onChange={(e) => setNewSvcEligible(e.target.checked)} />
-                      <span>Pont gyűjthető & beváltható rá</span>
-                    </label>
+                    <select value={newSvcExcl} onChange={(e) => setNewSvcExcl(e.target.value)}>
+                      <option value="">Ütközés: Nincs</option>
+                      <option value="ems_massage">Ütközés: EMS / Masszázs kabin</option>
+                    </select>
                   </div>
-                  <button type="submit" className="btn-sm-gold">Kezelés mentése</button>
+                  <div className="assign-staff-row">
+                    <span>Ki végzi:</span>
+                    {allStaff.map((st) => (
+                      <label key={st.id} className="wk-day-chk" style={{ minWidth: 'auto' }}>
+                        <input
+                          type="checkbox"
+                          checked={newSvcStaffIds.includes(st.id)}
+                          onChange={(e) =>
+                            setNewSvcStaffIds((prev) =>
+                              e.target.checked ? [...prev, st.id] : prev.filter((id) => id !== st.id)
+                            )
+                          }
+                        />
+                        <span>{st.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="wk-day-chk">
+                    <input type="checkbox" checked={newSvcEligible} onChange={(e) => setNewSvcEligible(e.target.checked)} />
+                    <span>Hűségpont gyűjthető és beváltható erre a kezelésre</span>
+                  </label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="submit" className="btn-sm-gold">{editSvcId ? 'Változások mentése' : 'Új kezelés mentése'}</button>
+                    {editSvcId && (
+                      <button
+                        type="button"
+                        className="btn-sm-outline"
+                        onClick={() => {
+                          setEditSvcId(null);
+                          setNewSvcName('');
+                        }}
+                      >
+                        Mégse
+                      </button>
+                    )}
+                  </div>
                 </form>
               </div>
             )}
 
-            {/* 6. FÜL: E-MAIL AUDIT NAPLÓ & CRON - CSAK RÉKA */}
+            {/* 6. FÜL: E-MAIL AUDIT NAPLÓ & DEMO TESZT */}
             {activeTab === 'emails' && session.role === 'admin' && (
               <div className="admin-card-panel">
                 <div className="panel-head-row">
-                  <h2>E-mail Napló (Resend / Sandbox)</h2>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline">
-                      ✨ Demo adatok betöltése
-                    </button>
-                    <button onClick={() => handleDemoSeed('clear')} className="btn-sm-red">
-                      <Trash2 size={13} /> Demo törlése
-                    </button>
-                    <button onClick={handleTriggerCron} className="btn-sm-gold">
-                      <Settings size={14} /> Napi Cron Futtatása Most
-                    </button>
-                  </div>
+                  <h2>Kiküldött E-mailek Naplója</h2>
+                  <button onClick={handleTriggerCron} className="btn-sm-gold">
+                    <Settings size={14} /> Automatikus emlékeztetők futtatása most
+                  </button>
                 </div>
                 <div className="ov-list">
                   {emailLogs.length === 0 ? (
-                    <p className="empty-text">Még nincs naplózott e-mail. Kattints a „Demo adatok betöltése” gombra, vagy hozz létre egy tesztfoglalást!</p>
+                    <p className="empty-text">Még nincs naplózott e-mail.</p>
                   ) : (
                     emailLogs.map((em) => (
                       <div key={em.id} className="ov-row">
                         <div>
                           <strong>{em.subject}</strong>
-                          <div className="bk-meta-line">{em.recipient_email} • {em.email_type} • Állapot: <strong>{em.status}</strong> ({em.created_at})</div>
+                          <div className="bk-meta-line">
+                            {em.recipient_email} • {EMAIL_TYPE_LABELS[em.email_type] || em.email_type} •{' '}
+                            <strong>{em.status === 'sent' ? 'Kiküldve' : 'Teszt naplóba mentve'}</strong> ({em.created_at?.slice(0, 10)})
+                          </div>
                         </div>
                         {em.html_body && (
                           <button type="button" onClick={() => setPreviewEmail(em)} className="btn-sm-outline">
-                            <Eye size={14} /> Megtekintés
+                            <Eye size={14} /> Levél megtekintése
                           </button>
                         )}
                       </div>
                     ))
                   )}
+                </div>
+
+                <div className="demo-tools-footer">
+                  <span>Fejlesztői / Kipróbálási eszközök:</span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline">
+                      ✨ Demo adatok újratöltése
+                    </button>
+                    <button onClick={() => handleDemoSeed('clear')} className="btn-sm-red">
+                      <Trash2 size={13} /> Demo adatok törlése
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1030,7 +1320,7 @@ export const SalonAdmin: React.FC = () => {
                 <strong>{previewEmail.subject}</strong>
                 <div className="bk-meta-line">Címzett: {previewEmail.recipient_email}</div>
               </div>
-              <button onClick={() => setPreviewEmail(null)} className="btn-sm-outline"><X size={16} /></button>
+              <button onClick={() => setPreviewEmail(null)} className="btn-sm-outline"><X size={15} /> Bezárás</button>
             </div>
             <iframe
               title="Email Preview"

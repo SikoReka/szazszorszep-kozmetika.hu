@@ -512,6 +512,12 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
               <span className="leg-item"><i className="dot red" /> Szabadság</span>
             </div>
 
+            {selectedServices.some((s) => s.schedule_mode === 'specific_dates') && (
+              <div className="bk-special-tip">
+                💡 A kiválasztott kezelés kizárólag a naptárban <strong>arany színnel jelölt kiemelt napokon</strong> (lézer vasárnap / esztétika szombat) foglalható.
+              </div>
+            )}
+
             <div className="bk-cal-layout">
               <div className="bk-cal-box">
                 <div className="bk-cal-nav">
@@ -704,6 +710,9 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
               >
                 <Star size={16} /> Google vélemény írása
               </a>
+              <button type="button" onClick={onClose} className="bk-primary-btn">
+                Vissza a főoldalra
+              </button>
             </div>
           </div>
         )}
