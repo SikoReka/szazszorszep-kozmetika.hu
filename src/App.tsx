@@ -49,6 +49,10 @@ function App() {
     return <BookingPolicy />;
   }
 
+  if (normalizedPath === '/foglalas') {
+    return <BookingModal isOpen={true} standalone={true} onClose={() => (window.location.href = '/')} />;
+  }
+
   return (
     <div className="app-container">
       <Navbar onOpenBooking={openBooking} />

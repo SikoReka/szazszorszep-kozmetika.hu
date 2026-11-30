@@ -1,26 +1,28 @@
 // functions/api/card.ts
-// Kártyaadatok és pecsétek lekérése felhasználói azonosító, QR token vagy telefonszám alapján
+// Vendég Hűségkártya 2.0 adatainak és ponttörténetének lekérése
 
-interface Env {
-  DB: D1Database;
-}
+import { getClientSession, jsonResponse } from '../lib/auth';
+import { getNextTierInfo, TIER_SPECS } from '../lib/loyaltyRules';
+import type { Env, TierKey } from '../lib/types';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
   const url = new URL(request.url);
-  const userId = url.searchParams.get('userId');
+  let userId = url.searchParams.get('userId');
   const qrToken = url.searchParams.get('token');
   const phone = url.searchParams.get('phone');
 
   if (!userId && !qrToken && !phone) {
-    return new Response(JSON.stringify({ error: 'Hiányzó azonosító paraméter' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    const sess = await getClientSession(request, env);
+    if (sess) userId = sess.userId;
+  }
+
+  if (!userId && !qrToken && !phone) {
+    return jsonResponse({ error: 'Hiányzó azonosító paraméter' }, 400);
   }
 
   try {
-    let query = 'SELECT id, name, email, phone, picture, stamps, total_stamps, rewards_redeemed, qr_token FROM users WHERE ';
+    let query = 'SELECT * FROM users WHERE ';
     const params: string[] = [];
 
     if (userId) {
@@ -42,29 +44,50 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       params.push(qrToken!);
     }
 
-    const user = await env.DB.prepare(query).bind(...params).first();
+    const user = await env.DB.prepare(query).bind(...params).first<any>();
 
     if (!user) {
-      return new Response(JSON.stringify({ error: 'A hűségkártya nem található' }), {
-        status: 404,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'A hűségkártya nem található' }, 404);
     }
 
-    return new Response(JSON.stringify({ success: true, user }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-      },
-    });
-  } catch (error: any) {
-    return new Response(
-      JSON.stringify({ error: 'Adatbázis hiba', details: error.message }),
+    const tierKey = ((user.tier as TierKey) || 'alap') in TIER_SPECS ? (user.tier as TierKey) : 'alap';
+    const totalSpent = Number(user.total_spent || 0);
+    const { nextTier, remainingHuf } = getNextTierInfo(tierKey, totalSpent);
+
+    let history: any[] = [];
+    try {
+      const logRows = await env.DB.prepare(
+        `SELECT id, admin_name, action, points_delta, spent_delta, previous_points, new_points, previous_tier, new_tier, service_name, note, created_at
+         FROM points_log WHERE user_id = ? ORDER BY id DESC LIMIT 30`
+      )
+        .bind(user.id)
+        .all();
+      history = logRows.results || [];
+    } catch {
+      history = [];
+    }
+
+    const { pin: _p, pin_hash: _ph, ...safeUser } = user;
+
+    return jsonResponse(
       {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' },
-      }
+        success: true,
+        user: {
+          ...safeUser,
+          points_balance: Number(user.points_balance || 0),
+          total_spent: totalSpent,
+          tier: tierKey,
+          tier_label: TIER_SPECS[tierKey].label,
+          next_tier: nextTier ? nextTier.key : null,
+          next_tier_label: nextTier ? nextTier.label : null,
+          remaining_to_next_huf: remainingHuf,
+        },
+        history,
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
     );
+  } catch (error: any) {
+    return jsonResponse({ error: 'Adatbázis hiba', details: error.message }, 500);
   }
 };

@@ -611,3 +611,425 @@
   color: #7d6b5d;
   line-height: 1.45;
 }
+
+
+/* ============================================================
+   Hűségprogram 2.0 (Pont & Szintrendszer) Kiegészítő Stílusok
+   ============================================================ */
+.terms-checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.82rem;
+  color: #5c4b3c;
+  text-align: left;
+  line-height: 1.45;
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.terms-checkbox-label input {
+  margin-top: 3px;
+  accent-color: #b89650;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.terms-checkbox-label a,
+.inline-link-btn {
+  color: #8c6d1f;
+  font-weight: 600;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.loyalty-info-banner {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #166534;
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.profile-complete-box {
+  background: #fffbeb;
+  border: 1px solid #f5d061;
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profile-complete-box h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #78350f;
+}
+
+.profile-complete-box p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #78350f;
+}
+
+.profile-inputs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.profile-inputs-row input {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e2c97e;
+  font-size: 0.85rem;
+  background: #fff;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Szint témák */
+.digital-card.tier-theme-alap {
+  border-top: 4px solid #94a3b8;
+}
+.digital-card.tier-theme-ezust {
+  border-top: 4px solid #94a3b8;
+  background: linear-gradient(155deg, #ffffff 0%, #f1f5f9 100%);
+}
+.digital-card.tier-theme-arany {
+  border-top: 4px solid #d4af37;
+  background: linear-gradient(155deg, #ffffff 0%, #fdf8ea 100%);
+}
+.digital-card.tier-theme-platina {
+  border-top: 4px solid #0f172a;
+  background: linear-gradient(155deg, #ffffff 0%, #eef2f6 100%);
+}
+
+.tier-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.tier-pill-alap { background: #f1f5f9; color: #475569; }
+.tier-pill-ezust { background: #e2e8f0; color: #1e293b; }
+.tier-pill-arany { background: #fef3c7; color: #92400e; border: 1px solid #d4af37; }
+.tier-pill-platina { background: #0f172a; color: #e5c07b; }
+
+.points-hero-block {
+  text-align: center;
+  padding: 16px 12px;
+  margin: 12px 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+.points-balance-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #8c7360;
+  font-weight: 700;
+}
+
+.points-balance-value {
+  font-family: var(--font-heading, 'Playfair Display', serif);
+  font-size: 2.35rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.15;
+  margin: 4px 0;
+}
+
+.points-balance-value span {
+  font-size: 1rem;
+  color: #b89650;
+  font-family: var(--font-body, sans-serif);
+}
+
+.points-huf-hint {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.tier-progress-box {
+  margin-bottom: 14px;
+}
+
+.tier-progress-labels {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.76rem;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.tier-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.tier-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d4af37, #e5c07b);
+  transition: width 0.5s ease;
+}
+
+.redeem-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+.redeem-status-banner.ready {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #166534;
+}
+
+.redeem-status-banner.locked {
+  background: #faf9f6;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+}
+
+.card-footer-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.rules-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(190, 150, 109, 0.35);
+  color: #714921;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.qr-card-section,
+.card-section-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 18px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.qr-card-section {
+  text-align: center;
+}
+
+.qr-header h3,
+.card-section-box h3 {
+  margin: 0 0 8px;
+  font-size: 0.98rem;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qr-header h3 {
+  justify-content: center;
+}
+
+.qr-header p {
+  margin: 0 0 12px;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.qr-token-text {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-top: 8px;
+  word-break: break-all;
+}
+
+.points-history-list,
+.bookings-mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.points-history-row,
+.booking-mini-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #faf9f6;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+}
+
+.hist-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.hist-date,
+.mini-sub {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.hist-delta {
+  font-weight: 700;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.hist-delta.pos { color: #15803d; }
+.hist-delta.neg { color: #b91c1c; }
+
+.mini-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.status-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.mini-cancel-btn {
+  background: none;
+  border: none;
+  color: #b91c1c;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.perks-ul {
+  margin: 0;
+  padding-left: 4px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: #334155;
+}
+
+.empty-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #94a3b8;
+}
+
+/* Szabályzat Modal */
+.rules-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.rules-modal-box {
+  background: #ffffff;
+  border-radius: 20px;
+  max-width: 540px;
+  width: 100%;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+}
+
+.rules-modal-head {
+  padding: 18px 22px;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.rules-modal-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: #0f172a;
+}
+
+.close-icon-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #64748b;
+  padding: 4px;
+}
+
+.rules-modal-body {
+  padding: 18px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rules-sec-block h4 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+  color: #8c6d1f;
+}
+
+.rules-sec-block ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.83rem;
+  color: #334155;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .profile-inputs-row {
+    grid-template-columns: 1fr;
+  }
+}

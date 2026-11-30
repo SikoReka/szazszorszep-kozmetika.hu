@@ -6,28 +6,25 @@ export const LoyaltySection: React.FC = () => {
   return (
     <section id="loyalty" className="section loyalty-section">
       <div className="container">
-        
-        {/* Fejléc */}
         <div className="loyalty-header-block text-center">
           <div className="luxury-pill">
             <Sparkles size={14} />
-            <span>Exkluzív Törzsvendég Program</span>
+            <span>Százszorszép Klub • Alap, Ezüst, Arany, Platina</span>
           </div>
           <h2 className="section-title">Százszorszép Hűségkártya</h2>
           <p className="section-description">
-            Értékeljük a hűségedet! Csatlakozz prémium klubunkhoz ingyenesen, gyűjts digitális 
-            pecséteket kezeléseid után, és élvezd az exkluzív kedvezményeket és ajándékokat.
+            Értékeljük a hűségedet! Csatlakozz ingyenesen a Százszorszép Klubhoz, gyűjts hűségpontokat
+            kozmetikai kezeléseid után (<strong>1 pont = 1 Ft</strong>), lépj szintet és élvezd a születésnapi ajándékpontokat!
           </p>
         </div>
 
-        {/* Cselekvésre ösztönző CTA Doboz */}
         <div className="loyalty-cta-banner glass">
           <div className="cta-content">
             <div className="cta-text-group">
-              <span className="cta-badge">Azonnali Hozzáférés</span>
-              <h3 className="cta-heading">Kérd el a digitális kártyádat még ma!</h3>
+              <span className="cta-badge">Digitális Pontgyűjtő Kártya</span>
+              <h3 className="cta-heading">Lépj be a Százszorszép Klubba még ma!</h3>
               <p className="cta-sub">
-                Nyisd meg a kártyádat a mobilodban, és kövesd nyomon aktuális pecsétjeidet és ajándékaidat egyetlen érintéssel.
+                Kövesd egyenlegedet, szintbónuszaidat és foglalásaidat egyetlen érintéssel a telefonodon – műanyag kártya nélkül.
               </p>
             </div>
             <div className="cta-btn-group">
@@ -37,23 +34,22 @@ export const LoyaltySection: React.FC = () => {
               </a>
             </div>
           </div>
-          
+
           <div className="cta-trust-row">
             <div className="trust-item">
               <CheckCircle2 size={16} />
-              <span>Nem foglal helyet a táskádban</span>
+              <span>1 pont = 1 Ft beváltási érték</span>
             </div>
             <div className="trust-item">
               <ShieldCheck size={16} />
-              <span>Biztonságos és kényelmes</span>
+              <span>4 exkluzív klubszint (Platináig)</span>
             </div>
             <div className="trust-item">
               <Gift size={16} />
-              <span>Garantált meglepetések</span>
+              <span>Éves születésnapi pontajándék</span>
             </div>
           </div>
         </div>
-
       </div>
     </section>
   );

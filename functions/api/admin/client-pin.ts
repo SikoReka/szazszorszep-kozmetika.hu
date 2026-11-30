@@ -1,25 +1,14 @@
 // functions/api/admin/client-pin.ts
-// Réka megtekintheti vagy visszaállíthatja a vendég 4 jegyű PIN kódját
+// Réka/Szakember megtekintheti vagy visszaállíthatja a vendég PIN kódját (frissítve pin_hash-sel is)
 
-interface Env {
-  DB: D1Database;
-  ADMIN_PIN?: string;
-}
-
-const DEFAULT_PIN = '2026';
+import { jsonResponse, requireStaff } from '../../lib/auth';
+import { hashPin } from '../../lib/crypto';
+import type { Env } from '../../lib/types';
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
-
-  const pin = request.headers.get('x-admin-pin');
-  const validPin = env.ADMIN_PIN || DEFAULT_PIN;
-
-  if (!pin || pin !== validPin) {
-    return new Response(JSON.stringify({ error: 'Hibás admin PIN kód!' }), {
-      status: 403,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+  const auth = await requireStaff(request, env);
+  if ('errorResponse' in auth) return auth.errorResponse;
 
   try {
     const body: { user_id?: string; phone?: string; new_pin?: string } = await request.json();
@@ -34,40 +23,29 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     if (!user) {
-      return new Response(JSON.stringify({ error: 'A vendég nem található!' }), {
-        status: 404,
-        headers: { 'Content-Type': 'application/json' },
+      return jsonResponse({ error: 'A vendég nem található!' }, 404);
+    }
+
+    if (new_pin && /^\d{4,6}$/.test(new_pin.trim())) {
+      const cleanNewPin = new_pin.trim();
+      const newHash = await hashPin(cleanNewPin, user.id);
+      await env.DB.prepare('UPDATE users SET pin = ?, pin_hash = ? WHERE id = ?')
+        .bind(cleanNewPin, newHash, user.id)
+        .run();
+      return jsonResponse({
+        success: true,
+        message: `${user.name} új PIN kódja sikeresen beállítva: ${cleanNewPin}`,
+        pin: cleanNewPin,
       });
     }
 
-    // Ha új PIN-t állít be Réka:
-    if (new_pin && /^\d{4,6}$/.test(new_pin.trim())) {
-      const cleanNewPin = new_pin.trim();
-      await env.DB.prepare('UPDATE users SET pin = ? WHERE id = ?').bind(cleanNewPin, user.id).run();
-      return new Response(
-        JSON.stringify({ 
-          success: true, 
-          message: `${user.name} új PIN kódja sikeresen beállítva: ${cleanNewPin}`,
-          pin: cleanNewPin 
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Ha csak lekérdezi az aktuális PIN-t:
-    return new Response(
-      JSON.stringify({ 
-        success: true, 
-        name: user.name,
-        phone: user.phone,
-        current_pin: user.pin || 'Még nincs beállítva' 
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({
+      success: true,
+      name: user.name,
+      phone: user.phone,
+      current_pin: user.pin || 'Még nincs beállítva',
+    });
   } catch (error: any) {
-    return new Response(
-      JSON.stringify({ error: 'Hiba a PIN kezelésekor', details: error.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ error: 'Hiba a PIN kezelésekor', details: error.message }, 500);
   }
 };

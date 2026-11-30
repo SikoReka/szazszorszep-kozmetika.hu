@@ -1,15 +1,54 @@
 // src/components/SalonAdmin.tsx
-// Borbás Webdesign - Szalon Csippantó & Admin Felület Rékának
-import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { Camera, CheckCircle2, AlertCircle, Gift, Sparkles, KeyRound, Database, ArrowLeft, Phone, Search, Copy, Check, UserPlus } from 'lucide-react';
+// Borbás Webdesign - Multi-Role Szalon Admin, Foglalási Naptár & Hűségkártya 2.0 Pult
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  CheckCircle2,
+  AlertCircle,
+  Gift,
+  Sparkles,
+  KeyRound,
+  Database,
+  ArrowLeft,
+  Search,
+  UserPlus,
+  Calendar,
+  Users,
+  Settings,
+  Mail,
+  Trash2,
+  Clock,
+  Award,
+  RotateCcw,
+} from 'lucide-react';
 import './SalonAdmin.css';
 
 declare global {
   interface Window {
-    Html5QrcodeScanner?: any;
     Html5Qrcode?: any;
   }
+}
+
+interface StaffMember {
+  id: string;
+  name: string;
+  role: 'admin' | 'staff';
+  title: string;
+  color: string;
+  active?: number;
+}
+
+interface ServiceItem {
+  id: string;
+  name: string;
+  category: string;
+  duration_min: number;
+  price: number;
+  points_eligible: number;
+  points_redeemable: number;
+  exclusive_group: string | null;
+  schedule_mode: 'regular' | 'specific_dates';
+  active: number;
 }
 
 interface ScannedUser {
@@ -17,535 +56,910 @@ interface ScannedUser {
   name: string;
   phone?: string;
   email?: string;
-  picture?: string;
-  stamps: number;
-  total_stamps: number;
+  birth_date?: string;
+  points_balance: number;
+  total_spent: number;
+  tier: string;
+  tier_label?: string;
+  next_tier_label?: string | null;
+  remaining_to_next_huf?: number;
   rewards_redeemed: number;
   qr_token: string;
 }
 
-export const SalonAdmin: React.FC = () => {
-  const [pin, setPin] = useState(() => localStorage.getItem('szaszszorszep_admin_pin') || '');
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [pinInput, setPinInput] = useState('');
-  const adminName = 'Réka';
+const DOW_LABELS = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'Péntek', 'Szombat'];
 
-  // Scanner & Állapotok
+export const SalonAdmin: React.FC = () => {
+  const [staffOptions, setStaffOptions] = useState<StaffMember[]>([]);
+  const [selectedLoginStaff, setSelectedLoginStaff] = useState('reka');
+  const [pinInput, setPinInput] = useState('');
+  const [session, setSession] = useState<{ staffId: string; name: string; role: 'admin' | 'staff' } | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'bookings' | 'loyalty' | 'schedule' | 'overrides' | 'catalog' | 'emails'>('bookings');
+  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Naptár & Katalógus adatok
+  const [bookings, setBookings] = useState<any[]>([]);
+  const [staffFilter, setStaffFilter] = useState<string>('');
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [allStaff, setAllStaff] = useState<StaffMember[]>([]);
+  const [staffServices, setStaffServices] = useState<Array<{ staff_id: string; service_id: string }>>([]);
+  const [weeklySchedules, setWeeklySchedules] = useState<any[]>([]);
+  const [overrides, setOverrides] = useState<any[]>([]);
+  const [emailLogs, setEmailLogs] = useState<any[]>([]);
+
+  // Hűségpult állapotok
   const [scanning, setScanning] = useState(false);
   const [scannedUser, setScannedUser] = useState<ScannedUser | null>(null);
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [processing, setProcessing] = useState(false);
+  const [userHistory, setUserHistory] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [earnServiceId, setEarnServiceId] = useState('');
+  const [earnAmount, setEarnAmount] = useState('');
+  const [redeemAmount, setRedeemAmount] = useState('');
+  const [redeemServiceId, setRedeemServiceId] = useState('');
   const [clientPinView, setClientPinView] = useState<string | null>(null);
   const [showAddGuest, setShowAddGuest] = useState(false);
   const [newGuestName, setNewGuestName] = useState('');
   const [newGuestPhone, setNewGuestPhone] = useState('');
+  const [newGuestEmail, setNewGuestEmail] = useState('');
+  const [newGuestBirth, setNewGuestBirth] = useState('');
   const [newGuestPin, setNewGuestPin] = useState('1234');
+
+  // Beosztás szerkesztő (saját)
+  const [editScheduleStaffId, setEditScheduleStaffId] = useState('reka');
+  const [scheduleDraft, setScheduleDraft] = useState<Array<{ day_of_week: number; start_time: string; end_time: string; active: boolean }>>([]);
+
+  // Szabadság / Ünnep / Kiemelt nap felvétele
+  const [ovDate, setOvDate] = useState('');
+  const [ovType, setOvType] = useState<'vacation' | 'holiday' | 'special_open_day'>('vacation');
+  const [ovStaffId, setOvStaffId] = useState('reka');
+  const [ovCategory, setOvCategory] = useState('lezer');
+  const [ovStart, setOvStart] = useState('09:00');
+  const [ovEnd, setOvEnd] = useState('16:00');
+  const [ovTitle, setOvTitle] = useState('');
+
+  // Új csapattag & kezelés felvétel
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffTitle, setNewStaffTitle] = useState('');
+  const [newStaffPin, setNewStaffPin] = useState('3333');
+  const [newSvcName, setNewSvcName] = useState('');
+  const [newSvcCat, setNewSvcCat] = useState('kozmetika');
+  const [newSvcDur, setNewSvcDur] = useState('45');
+  const [newSvcPrice, setNewSvcPrice] = useState('15000');
+  const [newSvcEligible, setNewSvcEligible] = useState(true);
+  const [newSvcExcl, setNewSvcExcl] = useState('');
+  const [newSvcSchedMode, setNewSvcSchedMode] = useState<'regular' | 'specific_dates'>('regular');
 
   const scannerRef = useRef<any>(null);
 
-  // Belépés ellenőrzése
+  const loadSessionAndStaff = async () => {
+    try {
+      const res = await fetch('/api/auth/staff');
+      const data = await res.json();
+      if (data.staffList) setStaffOptions(data.staffList);
+      if (data.authenticated && data.session) {
+        setSession(data.session);
+        setEditScheduleStaffId(data.session.staffId);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
-    if (pin === '2026') {
-      setIsAuthenticated(true);
-    }
-  }, [pin]);
+    loadSessionAndStaff();
+  }, []);
 
-  const handlePinSubmit = (e: React.FormEvent) => {
+  const loadAdminWorkspace = async () => {
+    if (!session) return;
+    try {
+      const [schedRes, bkRes] = await Promise.all([
+        fetch('/api/admin/schedule'),
+        fetch(`/api/admin/bookings${staffFilter ? `?staffId=${encodeURIComponent(staffFilter)}` : ''}`),
+      ]);
+      if (schedRes.ok) {
+        const sData = await schedRes.json();
+        setAllStaff(sData.staff || []);
+        setServices(sData.services || []);
+        setStaffServices(sData.staffServices || []);
+        setWeeklySchedules(sData.weeklySchedules || []);
+        setOverrides(sData.overrides || []);
+        if (!earnServiceId && (sData.services || []).length > 0) {
+          setEarnServiceId(sData.services[0].id);
+          setEarnAmount(String(sData.services[0].price));
+        }
+        if (!redeemServiceId && (sData.services || []).length > 0) {
+          const firstRedeem = (sData.services || []).find((x: ServiceItem) => x.points_redeemable === 1);
+          if (firstRedeem) setRedeemServiceId(firstRedeem.id);
+        }
+      }
+      if (bkRes.ok) {
+        const bData = await bkRes.json();
+        setBookings(bData.bookings || []);
+      }
+      if (session.role === 'admin') {
+        const emRes = await fetch('/api/admin/emails');
+        if (emRes.ok) {
+          const eData = await emRes.json();
+          setEmailLogs(eData.emails || []);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (session) loadAdminWorkspace();
+  }, [session, staffFilter]);
+
+  useEffect(() => {
+    const draft = DOW_LABELS.map((_, idx) => {
+      const found = weeklySchedules.find((w) => w.staff_id === editScheduleStaffId && w.day_of_week === idx);
+      return {
+        day_of_week: idx,
+        start_time: found?.start_time || '09:00',
+        end_time: found?.end_time || '17:00',
+        active: Boolean(found && found.active === 1),
+      };
+    });
+    setScheduleDraft(draft);
+  }, [weeklySchedules, editScheduleStaffId]);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput === '2026') {
-      setPin(pinInput);
-      localStorage.setItem('szaszszorszep_admin_pin', pinInput);
-      setIsAuthenticated(true);
+    setStatusMessage(null);
+    const res = await fetch('/api/auth/staff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ staffId: selectedLoginStaff, pin: pinInput }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      setSession(data.staff);
+      setEditScheduleStaffId(data.staff.staffId);
+      setPinInput('');
     } else {
-      alert('Hibás PIN kód! Alapértelmezett PIN a teszteléshez: 2026');
+      setStatusMessage({ type: 'error', text: data.error || 'Hibás PIN!' });
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('szaszszorszep_admin_pin');
-    setPin('');
-    setIsAuthenticated(false);
+  const handleLogout = async () => {
+    await fetch('/api/auth/staff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' }),
+    });
+    setSession(null);
     setScannedUser(null);
   };
 
-  // Kamera QR-kód olvasó indítása
-  const startScanner = () => {
-    setStatusMessage(null);
-    setScannedUser(null);
-    setScanning(true);
+  const handleSetupDb = async () => {
+    const res = await fetch('/api/admin/setup-db', { method: 'POST' });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) loadAdminWorkspace();
+  };
 
+  // Foglalás lezárása / lemondása
+  const handleBookingAction = async (bookingId: string, action: 'complete' | 'cancel' | 'no_show') => {
+    setStatusMessage(null);
+    const res = await fetch('/api/admin/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookingId, action }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) loadAdminWorkspace();
+  };
+
+  // QR Olvasó & Vendégkeresés
+  const startScanner = () => {
+    setScanning(true);
     setTimeout(() => {
       if (window.Html5Qrcode) {
-        const html5QrCode = new window.Html5Qrcode('qr-reader');
-        scannerRef.current = html5QrCode;
-
-        const config = { fps: 10, qrbox: { width: 250, height: 250 } };
-
-        html5QrCode
-          .start(
-            { facingMode: 'environment' },
-            config,
-            (decodedText: string) => {
-              stopScanner();
-              fetchUserByToken(decodedText);
-            },
-            () => {}
-          )
-          .catch((err: any) => {
-            console.error('Kamera indítási hiba:', err);
-            setStatusMessage({
-              type: 'error',
-              text: 'Nem sikerült elindítani a kamerát. Kérlek engedélyezd a hozzáférést a böngészőben, vagy keresd meg a vendéget telefonszám alapján!',
-            });
+        const qr = new window.Html5Qrcode('qr-reader');
+        scannerRef.current = qr;
+        qr.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (txt: string) => {
+            qr.stop().catch(() => {});
             setScanning(false);
-          });
+            lookupGuest(txt);
+          },
+          () => {}
+        ).catch(() => {
+          setScanning(false);
+          setStatusMessage({ type: 'error', text: 'Kamera nem indítható – keress telefonszám vagy név alapján!' });
+        });
       }
-    }, 300);
+    }, 100);
   };
 
-  const stopScanner = () => {
-    if (scannerRef.current) {
-      scannerRef.current
-        .stop()
-        .then(() => {
-          scannerRef.current.clear();
-          scannerRef.current = null;
-        })
-        .catch(() => {});
-    }
-    setScanning(false);
-  };
-
-  // Vendég adatainak lekérése QR token vagy telefonszám alapján
-  const fetchUserByToken = async (query: string) => {
-    if (!query.trim()) return;
-    setProcessing(true);
+  const lookupGuest = async (queryText: string) => {
     setStatusMessage(null);
     setClientPinView(null);
-
-    try {
-      const res = await fetch(`/api/card?token=${encodeURIComponent(query.trim())}`);
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'A vendég nem található.');
-      }
-
+    const res = await fetch(`/api/admin/points?q=${encodeURIComponent(queryText.trim())}`);
+    const data = await res.json();
+    if (res.ok && data.success) {
       setScannedUser(data.user);
-      setStatusMessage({
-        type: 'success',
-        text: `Vendég megtalálva: ${data.user.name} (${data.user.stamps}/10 pecsét)`,
-      });
-    } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err.message });
+      setUserHistory(data.history || []);
+    } else {
       setScannedUser(null);
-    } finally {
-      setProcessing(false);
+      setStatusMessage({ type: 'error', text: data.error || 'Nem található vendég.' });
     }
   };
 
-  // +1 Pecsét hozzáadása a beolvasott vendéghez
-  const handleAddStamp = async () => {
+  const handleEarnPoints = async () => {
     if (!scannedUser) return;
-    setProcessing(true);
-    setStatusMessage(null);
-
-    try {
-      const res = await fetch('/api/admin/scan', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin,
-        },
-        body: JSON.stringify({
-          qr_token: scannedUser.qr_token,
-          admin_name: adminName,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Hiba történt a pecsét mentésekor.');
-      }
-
-      setScannedUser((prev) => (prev ? { ...prev, ...data.user } : null));
-      setStatusMessage({ type: 'success', text: data.message });
-    } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err.message });
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  // 10 Pecsét beváltása (visszaállítás 0-ra)
-  const handleRedeemReward = async () => {
-    if (!scannedUser) return;
-    if (!confirm(`Biztosan beváltod ${scannedUser.name} ajándékát? A pecsétek száma 0-ra áll vissza!`)) {
-      return;
-    }
-
-    setProcessing(true);
-    setStatusMessage(null);
-
-    try {
-      const res = await fetch('/api/admin/redeem', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin,
-        },
-        body: JSON.stringify({
-          qr_token: scannedUser.qr_token,
-          admin_name: adminName,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Hiba történt az ajándék beváltásakor.');
-      }
-
-      setScannedUser((prev) => (prev ? { ...prev, ...data.user } : null));
-      setStatusMessage({ type: 'success', text: data.message });
-    } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err.message });
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  // Vendég kártya link másolása WhatsApphoz
-  const handleCopyLink = () => {
-    if (!scannedUser) return;
-    const origin = window.location.origin;
-    const link = `${origin}/kartya?token=${encodeURIComponent(scannedUser.qr_token)}`;
-    navigator.clipboard.writeText(link).then(() => {
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 3000);
+    const res = await fetch('/api/admin/points', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'earn',
+        userId: scannedUser.id,
+        serviceId: earnServiceId || undefined,
+        paidAmount: Number(earnAmount || 0),
+      }),
     });
-  };
-
-  // Vendég PIN megtekintése / kezelése
-  const handleViewClientPin = async () => {
-    if (!scannedUser) return;
-    try {
-      const res = await fetch('/api/admin/client-pin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin,
-        },
-        body: JSON.stringify({ user_id: scannedUser.id }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setClientPinView(data.current_pin);
-      } else {
-        alert(data.error || 'Hiba történt a PIN lekérésekor.');
-      }
-    } catch (e: any) {
-      alert('Hiba: ' + e.message);
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) {
+      lookupGuest(scannedUser.qr_token);
+      loadAdminWorkspace();
     }
   };
 
-  // Új vendég rögzítése a szalonban Réka által
+  const handleRedeemPoints = async () => {
+    if (!scannedUser) return;
+    const svc = services.find((s) => s.id === redeemServiceId);
+    const res = await fetch('/api/admin/points', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'redeem',
+        userId: scannedUser.id,
+        serviceId: redeemServiceId || undefined,
+        listPrice: svc ? svc.price : 20000,
+        isRedeemable: svc ? svc.points_redeemable === 1 : true,
+        pointsToRedeem: Number(redeemAmount || 0),
+      }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) {
+      setRedeemAmount('');
+      lookupGuest(scannedUser.qr_token);
+    }
+  };
+
+  const handleRevokeLog = async (logId: number) => {
+    if (!scannedUser || !window.confirm('Biztosan sztornózod ezt a pontjóváírást?')) return;
+    const res = await fetch('/api/admin/points', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'revoke', logId }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) lookupGuest(scannedUser.qr_token);
+  };
+
   const handleCreateGuest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newGuestName.trim() || !newGuestPhone.trim()) {
-      alert('Kérlek add meg a vendég nevét és telefonszámát!');
-      return;
-    }
-
-    setProcessing(true);
-    setStatusMessage(null);
-
-    try {
-      const res = await fetch('/api/auth/client', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'register',
-          name: newGuestName.trim(),
-          phone: newGuestPhone.trim(),
-          pin: newGuestPin.trim() || '1234',
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Nem sikerült létrehozni a vendégkártyát.');
-      }
-
-      setScannedUser(data.user);
-      setStatusMessage({
-        type: 'success',
-        text: `Új VIP vendég rögzítve: ${data.user.name}! Most már adhatsz neki pecsétet.`,
-      });
+    const res = await fetch('/api/auth/client', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'register',
+        name: newGuestName,
+        phone: newGuestPhone,
+        email: newGuestEmail,
+        birthDate: newGuestBirth,
+        pin: newGuestPin,
+        termsAccepted: true,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      setStatusMessage({ type: 'success', text: `${newGuestName} klubkártyája létrehozva!` });
       setShowAddGuest(false);
-      setNewGuestName('');
-      setNewGuestPhone('');
-    } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err.message });
-    } finally {
-      setProcessing(false);
+      lookupGuest(data.user.qr_token);
+    } else {
+      setStatusMessage({ type: 'error', text: data.error });
     }
   };
 
-  // D1 Adatbázis inicializáló / migrációs gomb
-  const handleSetupDb = async () => {
-    if (!confirm('Lefuttatod a Cloudflare D1 adatbázis ellenőrzését és frissítéseit?')) return;
-    setProcessing(true);
-    try {
-      const res = await fetch('/api/admin/setup-db', {
-        method: 'POST',
-        headers: { 'x-admin-pin': pin },
+  const handleSaveSchedule = async () => {
+    const res = await fetch('/api/admin/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save_weekly_schedule',
+        staffId: editScheduleStaffId,
+        days: scheduleDraft,
+      }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) loadAdminWorkspace();
+  };
+
+  const handleAddOverride = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'add_override',
+        overrideDate: ovDate,
+        type: ovType,
+        staffId: ovType === 'holiday' ? null : ovStaffId,
+        serviceCategory: ovType === 'special_open_day' ? ovCategory : null,
+        startTime: ovStart,
+        endTime: ovEnd,
+        title: ovTitle || (ovType === 'vacation' ? 'Szabadság' : ovType === 'holiday' ? 'Ünnepnap' : 'Kiemelt kezelési nap'),
+      }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) {
+      setOvTitle('');
+      loadAdminWorkspace();
+    }
+  };
+
+  const handleDeleteOverride = async (overrideId: number) => {
+    const res = await fetch('/api/admin/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_override', overrideId }),
+    });
+    if (res.ok) loadAdminWorkspace();
+  };
+
+  const handleAddStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'upsert_staff',
+        name: newStaffName,
+        title: newStaffTitle,
+        pin: newStaffPin,
+        role: 'staff',
+      }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) {
+      setNewStaffName('');
+      setNewStaffTitle('');
+      loadAdminWorkspace();
+      loadSessionAndStaff();
+    }
+  };
+
+  const handleAddService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'upsert_service',
+        name: newSvcName,
+        category: newSvcCat,
+        durationMin: Number(newSvcDur),
+        price: Number(newSvcPrice),
+        pointsEligible: newSvcEligible,
+        pointsRedeemable: newSvcEligible,
+        exclusiveGroup: newSvcExcl || null,
+        scheduleMode: newSvcSchedMode,
+        assignedStaffIds: ['reka'],
+      }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) {
+      setNewSvcName('');
+      loadAdminWorkspace();
+    }
+  };
+
+  const handleTriggerCron = async () => {
+    const res = await fetch('/api/cron/run', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.summary) {
+      setStatusMessage({
+        type: 'success',
+        text: `Cron lefutott (${data.summary.simulatedDate}): ${data.summary.birthdaysCredited} szülinap, ${data.summary.bookingRemindersSent} foglalás emlékeztető, ${data.summary.expiryWarningsSent} lejárati levél.`,
       });
-      const data = await res.json();
-      alert(data.message || 'Kész!');
-    } catch (err: any) {
-      alert('Hiba: ' + err.message);
-    } finally {
-      setProcessing(false);
+      loadAdminWorkspace();
     }
   };
 
   return (
     <div className="admin-page-wrapper">
-      <div className="admin-container">
-        {/* Navigáció */}
+      <div className="admin-container admin-wide">
         <div className="admin-nav-bar">
           <a href="/" className="back-link">
             <ArrowLeft size={16} />
-            <span>Főoldal</span>
+            <span>Weboldal</span>
           </a>
-          {isAuthenticated && (
-            <button onClick={handleLogout} className="admin-logout-btn">
-              Kijelentkezés
-            </button>
+          {session && (
+            <div className="admin-user-pill">
+              <span>{session.name} ({session.role === 'admin' ? 'Főadmin' : 'Szakember'})</span>
+              <button onClick={handleLogout} className="admin-logout-btn">Kilépés</button>
+            </div>
           )}
         </div>
 
-        {/* PIN KÓDOS BELÉPŐ KÉPERNYŐ */}
-        {!isAuthenticated ? (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="pin-card glass"
-          >
-            <div className="shield-icon-badge">
-              <KeyRound size={28} />
-            </div>
-            <h2>Szalon Csippantó Admin</h2>
-            <p>Add meg az admin PIN kódot a kezdéshez:</p>
+        {!session ? (
+          <div className="pin-card">
+            <div className="pin-icon-badge"><KeyRound size={26} /></div>
+            <h1>Szalon Admin & Szakember Belépés</h1>
+            <p>Válaszd ki a neved és add meg a PIN kódodat. (Teszt PIN-ek: Réka <code>2026</code>, Csilla <code>1111</code>, Vivi <code>2222</code>)</p>
 
-            <form onSubmit={handlePinSubmit} className="pin-form">
-              <input
-                type="password"
-                maxLength={6}
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="PIN kód (2026)"
-                className="pin-input-field"
-                autoFocus
-              />
-              <button type="submit" className="pin-submit-btn">
-                Belépés
-              </button>
-            </form>
-          </motion.div>
-        ) : (
-          /* SZALON KEZELŐPULT */
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="admin-dashboard-view"
-          >
-            {/* Fejléc */}
-            <div className="admin-header-card">
-              <div className="header-info">
-                <h1>Százszorszép Admin</h1>
-                <span className="operator-tag">Kezelő: <strong>{adminName}</strong></span>
-              </div>
-              <div className="header-actions">
-                <button 
-                  onClick={() => setShowAddGuest(!showAddGuest)} 
-                  className="quick-add-guest-btn"
-                  title="Új vendég felvétele"
-                >
-                  <UserPlus size={15} />
-                  <span>{showAddGuest ? 'Bezárás' : 'Új Vendég'}</span>
-                </button>
-                <button onClick={handleSetupDb} className="db-init-btn" title="D1 Táblák inicializálása">
-                  <Database size={15} />
-                </button>
-              </div>
-            </div>
-
-            {/* ÚJ VENDÉG RÖGZÍTÉSE ŰRLAP (HA LENYITVA) */}
-            {showAddGuest && (
-              <motion.div
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="add-guest-box glass"
-              >
-                <h3>Új VIP Vendég Felvétele a Szalonban</h3>
-                <form onSubmit={handleCreateGuest} className="add-guest-form">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Vendég teljes neve (pl. Kovács Anna)"
-                    value={newGuestName}
-                    onChange={(e) => setNewGuestName(e.target.value)}
-                    className="add-guest-input"
-                  />
-                  <input
-                    type="tel"
-                    required
-                    placeholder="Telefonszám (pl. 06 30 123 4567)"
-                    value={newGuestPhone}
-                    onChange={(e) => setNewGuestPhone(e.target.value)}
-                    className="add-guest-input"
-                  />
-                  <div className="add-guest-row">
-                    <span className="pin-hint-label">Alapértelmezett PIN:</span>
-                    <input
-                      type="text"
-                      maxLength={4}
-                      value={newGuestPin}
-                      onChange={(e) => setNewGuestPin(e.target.value)}
-                      className="add-guest-input-pin"
-                    />
-                    <button type="submit" disabled={processing} className="btn-save-guest">
-                      Létrehozás
-                    </button>
-                  </div>
-                </form>
-              </motion.div>
+            {statusMessage && (
+              <div className={`status-alert ${statusMessage.type}`}>{statusMessage.text}</div>
             )}
 
-            {/* Szkenner Vezérlő */}
-            <div className="scanner-control-box">
-              {!scanning ? (
-                <button onClick={startScanner} className="big-scan-btn">
-                  <Camera size={26} />
-                  <span>Vendég QR Kód Beolvasása</span>
-                </button>
-              ) : (
-                <div className="camera-active-container">
-                  <div id="qr-reader" className="qr-camera-viewport"></div>
-                  <button onClick={stopScanner} className="cancel-scan-btn">
-                    Mégse / Kamera Bezárása
+            <form onSubmit={handleLogin} className="pin-form">
+              <select
+                data-testid="staff-login-select"
+                className="pin-select"
+                value={selectedLoginStaff}
+                onChange={(e) => setSelectedLoginStaff(e.target.value)}
+              >
+                {staffOptions.length > 0 ? (
+                  staffOptions.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name} ({st.role === 'admin' ? 'Főadmin' : 'Szakember'})
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="reka">Sikó Réka (Főadmin)</option>
+                    <option value="csilla">Dr. Csilla (Szakember)</option>
+                    <option value="vivi">Vivi (Szakember)</option>
+                  </>
+                )}
+              </select>
+              <input
+                data-testid="staff-login-pin"
+                type="password"
+                inputMode="numeric"
+                placeholder="PIN kód"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                required
+              />
+              <button type="submit" data-testid="staff-login-submit" className="pin-submit-btn">
+                Belépés a Szalonba
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="admin-dashboard">
+            {statusMessage && (
+              <div className={`status-alert ${statusMessage.type}`}>
+                {statusMessage.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                <span>{statusMessage.text}</span>
+              </div>
+            )}
+
+            {/* Fülek szerepkör szerint */}
+            <div className="admin-tabs-bar">
+              <button className={activeTab === 'bookings' ? 'active' : ''} onClick={() => setActiveTab('bookings')}>
+                <Calendar size={15} /> Időpontok
+              </button>
+              <button className={activeTab === 'loyalty' ? 'active' : ''} onClick={() => setActiveTab('loyalty')}>
+                <Sparkles size={15} /> Hűségpult
+              </button>
+              <button className={activeTab === 'schedule' ? 'active' : ''} onClick={() => setActiveTab('schedule')}>
+                <Clock size={15} /> Beosztásom
+              </button>
+              {session.role === 'admin' && (
+                <>
+                  <button className={activeTab === 'overrides' ? 'active' : ''} onClick={() => setActiveTab('overrides')}>
+                    <Calendar size={15} /> Szabadság & Ünnep
                   </button>
-                </div>
+                  <button className={activeTab === 'catalog' ? 'active' : ''} onClick={() => setActiveTab('catalog')}>
+                    <Users size={15} /> Csapat & Kezelések
+                  </button>
+                  <button className={activeTab === 'emails' ? 'active' : ''} onClick={() => setActiveTab('emails')}>
+                    <Mail size={15} /> E-mailek
+                  </button>
+                </>
               )}
             </div>
 
-            {/* Kézi keresés Telefonszám, Név vagy QR kód alapján */}
-            <div className="manual-token-box">
-              <span className="manual-label">Vagy keress vendéget telefonszám vagy név alapján:</span>
-              <div className="manual-row">
-                <input
-                  type="text"
-                  placeholder="pl. 06 30 123 4567 vagy kód"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="manual-input"
-                  onKeyDown={(e) => e.key === 'Enter' && fetchUserByToken(searchQuery)}
-                />
-                <button
-                  onClick={() => fetchUserByToken(searchQuery)}
-                  disabled={!searchQuery.trim() || processing}
-                  className="manual-btn"
-                >
-                  <Search size={16} />
-                  <span>Keresés</span>
+            {/* 1. FÜL: IDŐPONTOK / NAPTÁR */}
+            {activeTab === 'bookings' && (
+              <div className="admin-card-panel" data-testid="admin-bookings-panel">
+                <div className="panel-head-row">
+                  <h2>{session.role === 'admin' ? 'Szalon Foglalások (Mindenki)' : `Saját Időpontjaim (${session.name})`}</h2>
+                  {session.role === 'admin' && (
+                    <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="compact-select">
+                      <option value="">Minden szakember</option>
+                      {allStaff.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {bookings.length === 0 ? (
+                  <p className="empty-text">Nincs megjeleníthető foglalás.</p>
+                ) : (
+                  <div className="admin-bookings-list">
+                    {bookings.map((b) => (
+                      <div key={b.id} className={`admin-bk-card st-${b.status}`}>
+                        <div className="bk-card-main">
+                          <div className="bk-time-badge">{b.booking_date} • {b.start_time}–{b.end_time}</div>
+                          <strong>{b.guest_name}</strong> ({b.guest_phone})
+                          <div className="bk-meta-line">
+                            <span>Szakember: <strong>{b.staff_name}</strong></span> • <span>{Number(b.total_price).toLocaleString('hu-HU')} Ft</span>
+                          </div>
+                          <div className="bk-items-line">
+                            {(b.items || []).map((i: any) => i.service_name).join(', ')}
+                          </div>
+                        </div>
+                        <div className="bk-card-actions">
+                          {b.status === 'confirmed' ? (
+                            <>
+                              <button onClick={() => handleBookingAction(b.id, 'complete')} className="btn-sm-gold">
+                                ✓ Teljesítve (+Pont)
+                              </button>
+                              <button onClick={() => handleBookingAction(b.id, 'cancel')} className="btn-sm-red">
+                                Lemondás
+                              </button>
+                            </>
+                          ) : (
+                            <span className="bk-status-pill">{b.status === 'completed' ? 'Teljesítve' : b.status === 'cancelled' ? 'Lemondva' : 'Nem jött'}</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 2. FÜL: HŰSÉGKÁRTYA PULT */}
+            {activeTab === 'loyalty' && (
+              <div className="admin-card-panel">
+                <div className="panel-head-row">
+                  <h2>Hűségkártya 2.0 Pult</h2>
+                  <button className="btn-sm-outline" onClick={() => setShowAddGuest((p) => !p)}>
+                    <UserPlus size={14} /> Új vendég
+                  </button>
+                </div>
+
+                {showAddGuest && (
+                  <form onSubmit={handleCreateGuest} className="sub-form-box">
+                    <h4>Új klubtag felvétele</h4>
+                    <input placeholder="Név" value={newGuestName} onChange={(e) => setNewGuestName(e.target.value)} required />
+                    <input placeholder="Telefonszám (06...)" value={newGuestPhone} onChange={(e) => setNewGuestPhone(e.target.value)} required />
+                    <input type="email" placeholder="E-mail cím" value={newGuestEmail} onChange={(e) => setNewGuestEmail(e.target.value)} required />
+                    <input type="date" value={newGuestBirth} onChange={(e) => setNewGuestBirth(e.target.value)} required />
+                    <input placeholder="4 jegyű PIN (pl. 1234)" value={newGuestPin} onChange={(e) => setNewGuestPin(e.target.value)} required />
+                    <button type="submit" className="btn-sm-gold">Kártya létrehozása</button>
+                  </form>
+                )}
+
+                <div className="search-scan-row">
+                  <input
+                    type="text"
+                    placeholder="Név, telefon, email vagy QR token..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                  <button onClick={() => lookupGuest(searchQuery)} className="btn-sm-gold"><Search size={15} /> Keresés</button>
+                  <button onClick={startScanner} className="btn-sm-outline"><Camera size={15} /> QR</button>
+                </div>
+
+                {scanning && <div id="qr-reader" style={{ width: '100%', marginTop: 10 }} />}
+
+                {scannedUser && (
+                  <div className="scanned-user-panel">
+                    <div className="su-header">
+                      <div>
+                        <strong>{scannedUser.name}</strong> ({scannedUser.phone})
+                        <div className="su-sub">{scannedUser.email} • Születésnap: {scannedUser.birth_date || 'Nincs'}</div>
+                      </div>
+                      <span className="tier-tag-admin"><Award size={14} /> {scannedUser.tier_label}</span>
+                    </div>
+
+                    <div className="su-stats-grid">
+                      <div><span>Egyenleg:</span><strong>{scannedUser.points_balance.toLocaleString('hu-HU')} pt</strong></div>
+                      <div><span>Összes költés:</span><strong>{scannedUser.total_spent.toLocaleString('hu-HU')} Ft</strong></div>
+                    </div>
+
+                    {/* Pontjóváírás */}
+                    <div className="su-action-box">
+                      <h4>1. Pont jóváírás (+5% jogosult kezelésre)</h4>
+                      <div className="su-row">
+                        <select
+                          value={earnServiceId}
+                          onChange={(e) => {
+                            setEarnServiceId(e.target.value);
+                            const f = services.find((x) => x.id === e.target.value);
+                            if (f) setEarnAmount(String(f.price));
+                          }}
+                        >
+                          {services.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.price} Ft){s.points_eligible === 0 ? ' [NEM PONTOZOTT]' : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          placeholder="Fizetett Ft"
+                          value={earnAmount}
+                          onChange={(e) => setEarnAmount(e.target.value)}
+                        />
+                        <button onClick={handleEarnPoints} className="btn-sm-gold">Jóváírás</button>
+                      </div>
+                    </div>
+
+                    {/* Pontbeváltás */}
+                    <div className="su-action-box">
+                      <h4>2. Pont beváltás (min. 10 000 pt, lézer/esztétika kizárva)</h4>
+                      <div className="su-row">
+                        <select value={redeemServiceId} onChange={(e) => setRedeemServiceId(e.target.value)}>
+                          {services.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.price} Ft){s.points_redeemable === 0 ? ' [TILTOTT]' : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          placeholder="Beváltandó pt"
+                          value={redeemAmount}
+                          onChange={(e) => setRedeemAmount(e.target.value)}
+                        />
+                        <button onClick={handleRedeemPoints} className="btn-sm-outline"><Gift size={14} /> Beváltás</button>
+                      </div>
+                    </div>
+
+                    {/* PIN & Előzmények + Sztornó */}
+                    <div className="su-pin-row">
+                      <button
+                        className="btn-sm-outline"
+                        onClick={async () => {
+                          const r = await fetch('/api/admin/client-pin', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ user_id: scannedUser.id }),
+                          });
+                          const d = await r.json();
+                          if (d.success) setClientPinView(d.current_pin);
+                        }}
+                      >
+                        <KeyRound size={13} /> PIN megtekintése
+                      </button>
+                      {clientPinView && <code>Vendég PIN: {clientPinView}</code>}
+                    </div>
+
+                    <div className="su-history">
+                      <h4>Előzmények (Sztornó lehetőséggel)</h4>
+                      {userHistory.map((h) => (
+                        <div key={h.id} className="su-hist-row">
+                          <span>{h.created_at?.slice(0, 10)} • {h.service_name || h.note} (<strong>{h.points_delta >= 0 ? `+${h.points_delta}` : h.points_delta} pt</strong>)</span>
+                          {h.action === 'EARN' && (
+                            <button onClick={() => handleRevokeLog(h.id)} className="btn-xs-red"><RotateCcw size={12} /> Sztornó</button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3. FÜL: SAJÁT BEOSZTÁS */}
+            {activeTab === 'schedule' && (
+              <div className="admin-card-panel">
+                <div className="panel-head-row">
+                  <h2>Munkaidő Beosztás</h2>
+                  {session.role === 'admin' && (
+                    <select value={editScheduleStaffId} onChange={(e) => setEditScheduleStaffId(e.target.value)}>
+                      {allStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  )}
+                </div>
+                <div className="weekly-grid">
+                  {scheduleDraft.map((d, i) => (
+                    <div key={d.day_of_week} className="weekly-row">
+                      <label className="wk-day-chk">
+                        <input
+                          type="checkbox"
+                          checked={d.active}
+                          onChange={(e) => {
+                            const copy = [...scheduleDraft];
+                            copy[i].active = e.target.checked;
+                            setScheduleDraft(copy);
+                          }}
+                        />
+                        <span>{DOW_LABELS[d.day_of_week]}</span>
+                      </label>
+                      <input
+                        type="time"
+                        value={d.start_time}
+                        disabled={!d.active}
+                        onChange={(e) => {
+                          const copy = [...scheduleDraft];
+                          copy[i].start_time = e.target.value;
+                          setScheduleDraft(copy);
+                        }}
+                      />
+                      <span>–</span>
+                      <input
+                        type="time"
+                        value={d.end_time}
+                        disabled={!d.active}
+                        onChange={(e) => {
+                          const copy = [...scheduleDraft];
+                          copy[i].end_time = e.target.value;
+                          setScheduleDraft(copy);
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <button onClick={handleSaveSchedule} className="btn-sm-gold" style={{ marginTop: 12 }}>
+                  Beosztás mentése
                 </button>
               </div>
-            </div>
-
-            {/* Állapotüzenetek */}
-            {statusMessage && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className={`status-alert-box ${statusMessage.type}`}
-              >
-                {statusMessage.type === 'success' ? <CheckCircle2 size={20} /> : <AlertCircle size={20} />}
-                <span>{statusMessage.text}</span>
-              </motion.div>
             )}
 
-            {/* BEOLVASOTT / MEGTALÁLT VENDÉG KÁRTYÁJA ÉS AKCIÓGOMBOK */}
-            {scannedUser && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="scanned-user-card"
-              >
-                <div className="user-info-row">
-                  <div className="user-thumb-fallback">{scannedUser.name.charAt(0).toUpperCase()}</div>
-                  <div className="user-text-info">
-                    <h3 className="user-card-name">{scannedUser.name}</h3>
-                    {scannedUser.phone && (
-                      <span className="user-card-phone">
-                        <Phone size={13} /> {scannedUser.phone}
-                      </span>
+            {/* 4. FÜL: SZABADSÁGOK (PIROS), ÜNNEPNAPOK (ZÖLD), KIEMELT NAPOK (ARANY) - CSAK RÉKA */}
+            {activeTab === 'overrides' && session.role === 'admin' && (
+              <div className="admin-card-panel" data-testid="admin-overrides-panel">
+                <h2>Szabadságok (Piros), Ünnepnapok (Zöld) & Kiemelt Napok (Arany)</h2>
+                <form onSubmit={handleAddOverride} className="sub-form-box">
+                  <div className="ov-form-grid">
+                    <input type="date" value={ovDate} onChange={(e) => setOvDate(e.target.value)} required />
+                    <select value={ovType} onChange={(e) => setOvType(e.target.value as any)}>
+                      <option value="vacation">🔴 Szabadság (Piros)</option>
+                      <option value="holiday">🟢 Ünnepnap / Zárva (Zöld)</option>
+                      <option value="special_open_day">🟡 Kiemelt nap (Lézer vasárnap / Esztétika szombat)</option>
+                    </select>
+                    {ovType !== 'holiday' && (
+                      <select value={ovStaffId} onChange={(e) => setOvStaffId(e.target.value)}>
+                        {allStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
                     )}
+                    {ovType === 'special_open_day' && (
+                      <>
+                        <select value={ovCategory} onChange={(e) => setOvCategory(e.target.value)}>
+                          <option value="lezer">Dióda lézer</option>
+                          <option value="esztetika">Esztétika</option>
+                        </select>
+                        <input type="time" value={ovStart} onChange={(e) => setOvStart(e.target.value)} />
+                        <input type="time" value={ovEnd} onChange={(e) => setOvEnd(e.target.value)} />
+                      </>
+                    )}
+                    <input placeholder="Megnevezés (pl. Réka szabadság)" value={ovTitle} onChange={(e) => setOvTitle(e.target.value)} required />
                   </div>
+                  <button type="submit" className="btn-sm-gold">Hozzáadás a naptárhoz</button>
+                </form>
+
+                <div className="ov-list">
+                  {overrides.map((o) => (
+                    <div key={o.id} className={`ov-row ov-${o.type}`}>
+                      <span>
+                        <strong>{o.override_date}</strong> • {o.title} ({o.type === 'holiday' ? 'Zöld ünnep' : o.type === 'vacation' ? 'Piros szabadság' : `Arany: ${o.service_category}`})
+                      </span>
+                      <button onClick={() => handleDeleteOverride(o.id)} className="btn-xs-red"><Trash2 size={14} /></button>
+                    </div>
+                  ))}
                 </div>
-
-                {/* Pecsétek számláló */}
-                <div className="stamps-counter-box">
-                  <span className="counter-label">Aktuális pecsétek:</span>
-                  <div className="counter-value-row">
-                    <span className="big-stamp-count">{scannedUser.stamps}</span>
-                    <span className="max-stamp-count">/ 10</span>
-                  </div>
-                  <span className="total-visits-tag">
-                    Összes eddigi látogatás: <strong>{scannedUser.total_stamps}</strong>
-                  </span>
-                </div>
-
-                {/* Akciógombok */}
-                <div className="admin-actions-col">
-                  <button
-                    onClick={handleAddStamp}
-                    disabled={processing}
-                    className="action-btn add-stamp-btn"
-                  >
-                    <Sparkles size={20} />
-                    <span>+1 Pecsét Jóváírása</span>
-                  </button>
-
-                  {scannedUser.stamps >= 10 && (
-                    <button
-                      onClick={handleRedeemReward}
-                      disabled={processing}
-                      className="action-btn redeem-reward-btn"
-                    >
-                      <Gift size={20} />
-                      <span>🎁 10 Pecsét Beváltása (0-ra állítás)</span>
-                    </button>
-                  )}
-
-                  {/* Kényelmi funkciók Rékának */}
-                  <div className="salon-helper-actions">
-                    <button onClick={handleCopyLink} className="helper-link-btn" title="Kártya link másolása">
-                      {copiedLink ? <Check size={16} color="#27ae60" /> : <Copy size={16} />}
-                      <span>{copiedLink ? 'Link kimásolva!' : 'Kártya link másolása (WhatsApp)'}</span>
-                    </button>
-
-                    <button onClick={handleViewClientPin} className="helper-link-btn" title="Vendég PIN kódja">
-                      <KeyRound size={16} />
-                      <span>{clientPinView ? `PIN: ${clientPinView}` : 'Vendég PIN megtekintése'}</span>
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
+              </div>
             )}
-          </motion.div>
+
+            {/* 5. FÜL: CSAPAT & KEZELÉSEK - CSAK RÉKA */}
+            {activeTab === 'catalog' && session.role === 'admin' && (
+              <div className="admin-card-panel" data-testid="admin-catalog-panel">
+                <div className="panel-head-row">
+                  <h2>Csapat & Kezelések Kezelése</h2>
+                  <button onClick={handleSetupDb} className="btn-sm-outline"><Database size={14} /> DB Séma Frissítés</button>
+                </div>
+
+                <h3>Csapattagok ({allStaff.length})</h3>
+                <div className="ov-list">
+                  {allStaff.map((s) => (
+                    <div key={s.id} className="ov-row">
+                      <span><strong>{s.name}</strong> — {s.title} ({s.role === 'admin' ? 'Főadmin' : 'Szakember'})</span>
+                    </div>
+                  ))}
+                </div>
+                <form onSubmit={handleAddStaff} className="sub-form-box">
+                  <h4>+ Új csapattag hozzáadása</h4>
+                  <div className="ov-form-grid">
+                    <input placeholder="Név" value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} required />
+                    <input placeholder="Szerepkör leírás (pl. Masszőr)" value={newStaffTitle} onChange={(e) => setNewStaffTitle(e.target.value)} />
+                    <input placeholder="Kezdő PIN (pl. 3333)" value={newStaffPin} onChange={(e) => setNewStaffPin(e.target.value)} />
+                  </div>
+                  <button type="submit" className="btn-sm-gold">Csapattag felvétele</button>
+                </form>
+
+                <h3 style={{ marginTop: 18 }}>Kezelések ({services.length})</h3>
+                <div className="ov-list">
+                  {services.map((sv) => (
+                    <div key={sv.id} className="ov-row">
+                      <span>
+                        <strong>{sv.name}</strong> ({sv.duration_min} p • {sv.price} Ft)
+                        {sv.points_eligible === 0 && ' [Nem pontozott]'}
+                        {sv.exclusive_group && ` [Ütközés: ${sv.exclusive_group}]`}
+                        {sv.schedule_mode === 'specific_dates' && ' [Kiemelt napokon]'}
+                        {' '}({staffServices.filter((p) => p.service_id === sv.id).map((p) => p.staff_id).join(', ')})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <form onSubmit={handleAddService} className="sub-form-box">
+                  <h4>+ Új kezelés felvétele</h4>
+                  <div className="ov-form-grid">
+                    <input placeholder="Kezelés neve" value={newSvcName} onChange={(e) => setNewSvcName(e.target.value)} required />
+                    <select value={newSvcCat} onChange={(e) => setNewSvcCat(e.target.value)}>
+                      <option value="kozmetika">Kozmetika</option>
+                      <option value="arckezeles">Arckezelés</option>
+                      <option value="masszazs">Masszázs</option>
+                      <option value="test_ems">EMS</option>
+                      <option value="lezer">Dióda lézer</option>
+                      <option value="esztetika">Esztétika</option>
+                    </select>
+                    <input type="number" placeholder="Perc" value={newSvcDur} onChange={(e) => setNewSvcDur(e.target.value)} required />
+                    <input type="number" placeholder="Ár (Ft)" value={newSvcPrice} onChange={(e) => setNewSvcPrice(e.target.value)} required />
+                    <select value={newSvcSchedMode} onChange={(e) => setNewSvcSchedMode(e.target.value as any)}>
+                      <option value="regular">Heti munkarend szerint</option>
+                      <option value="specific_dates">Csak kiemelt napokon</option>
+                    </select>
+                    <input placeholder="Ütközési csoport (pl. ems_massage)" value={newSvcExcl} onChange={(e) => setNewSvcExcl(e.target.value)} />
+                    <label className="wk-day-chk">
+                      <input type="checkbox" checked={newSvcEligible} onChange={(e) => setNewSvcEligible(e.target.checked)} />
+                      <span>Pont gyűjthető & beváltható rá</span>
+                    </label>
+                  </div>
+                  <button type="submit" className="btn-sm-gold">Kezelés mentése</button>
+                </form>
+              </div>
+            )}
+
+            {/* 6. FÜL: E-MAIL AUDIT NAPLÓ & CRON - CSAK RÉKA */}
+            {activeTab === 'emails' && session.role === 'admin' && (
+              <div className="admin-card-panel">
+                <div className="panel-head-row">
+                  <h2>E-mail Napló (Resend / Sandbox)</h2>
+                  <button onClick={handleTriggerCron} className="btn-sm-gold">
+                    <Settings size={14} /> Napi Cron Futtatása Most
+                  </button>
+                </div>
+                <div className="ov-list">
+                  {emailLogs.length === 0 ? (
+                    <p className="empty-text">Még nincs naplózott e-mail.</p>
+                  ) : (
+                    emailLogs.map((em) => (
+                      <div key={em.id} className="ov-row">
+                        <div>
+                          <strong>{em.subject}</strong>
+                          <div className="bk-meta-line">{em.recipient_email} • {em.email_type} • Állapot: <strong>{em.status}</strong> ({em.created_at})</div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

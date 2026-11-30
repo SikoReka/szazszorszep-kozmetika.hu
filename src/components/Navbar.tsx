@@ -60,7 +60,11 @@ const Navbar = ({ onOpenBooking }: NavbarProps) => {
           ))}
           <a href="/kartya" className="nav-loyalty-link" title="Digitális Hűségkártya és Belépés">
             <Sparkles size={14} className="gold-sparkle-icon" />
-            <span>{loggedInUser ? `Kártyám (${loggedInUser.stamps} pecsét)` : 'Hűségkártya'}</span>
+            <span>
+              {loggedInUser
+                ? `Kártyám (${Number(loggedInUser.points_balance ?? loggedInUser.stamps ?? 0).toLocaleString('hu-HU')} pt)`
+                : 'Hűségkártya'}
+            </span>
           </a>
           <button onClick={onOpenBooking} className="btn btn-nav">
             IDŐPONTFOGLALÁS

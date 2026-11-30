@@ -22,3 +22,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment & Cloudflare Wrangler & Playwright
+.dev.vars
+.env
+.env.*
+.wrangler/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
