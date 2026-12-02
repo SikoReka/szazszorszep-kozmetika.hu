@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import About from './components/About';
@@ -9,12 +9,33 @@ import Gallery from './components/Gallery';
 import Contact from './components/Contact';
 import Footer from './components/Footer';
 import BookingModal from './components/BookingModal';
+import PrivacyPolicy from './components/PrivacyPolicy';
+import BookingPolicy from './components/BookingPolicy';
 import './App.css';
 
 function App() {
   const [isBookingOpen, setIsBookingOpen] = useState(false);
+  const [currentPath, setCurrentPath] = useState(window.location.pathname);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPath(window.location.pathname);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const openBooking = () => setIsBookingOpen(true);
+
+  const normalizedPath = currentPath.toLowerCase().replace(/\/+$/, '') || '/';
+
+  if (normalizedPath === '/adatkezeles' || normalizedPath === '/adatvedelem') {
+    return <PrivacyPolicy />;
+  }
+
+  if (normalizedPath === '/hazirend' || normalizedPath === '/szabalyzat') {
+    return <BookingPolicy />;
+  }
 
   return (
     <div className="app-container">

@@ -5,15 +5,14 @@
 }
 
 .footer-container {
-  display: flex;
-  justify-content: space-between;
-  gap: 50px;
-  margin-bottom: 60px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1.3fr 0.9fr 1.1fr 1.7fr;
+  gap: 36px;
+  margin-bottom: 50px;
 }
 
 .footer-brand {
-  max-width: 350px;
+  max-width: 320px;
 }
 
 .footer-logo {
@@ -59,34 +58,108 @@
   transform: translateY(-2px);
 }
 
-.footer-links-group {
-  display: flex;
-  gap: 80px;
-}
-
 .footer-title {
   font-family: var(--font-body);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.15em;
   color: var(--clr-primary);
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .footer-links-col ul {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
 }
 
 .footer-links-col a {
   font-size: 0.82rem;
   color: var(--clr-text-light);
+  text-decoration: none;
+  transition: var(--transition);
 }
 
 .footer-links-col a:hover {
   color: var(--clr-accent);
+}
+
+.footer-legal-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.footer-legal-link .legal-icon {
+  color: var(--clr-accent);
+  flex-shrink: 0;
+}
+
+.footer-impresszum-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.impresszum-card {
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid var(--clr-border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 4px 15px rgba(113, 73, 33, 0.03);
+}
+
+.impresszum-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--clr-text-light);
+  line-height: 1.45;
+}
+
+.impresszum-row strong {
+  color: var(--clr-primary);
+  font-weight: 600;
+}
+
+.impresszum-row .imp-icon {
+  color: var(--clr-accent);
+  flex-shrink: 0;
+}
+
+.impresszum-row .imp-icon.gold {
+  color: #d4af37;
+}
+
+.impresszum-row a {
+  color: var(--clr-primary);
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.impresszum-row a:hover {
+  color: var(--clr-accent);
+  text-decoration: underline;
+}
+
+.impresszum-row.edu-badge {
+  background: rgba(212, 175, 55, 0.1);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  padding: 6px 10px;
+  border-radius: 8px;
+  margin: 4px 0;
+}
+
+.impresszum-row.edu-badge strong {
+  color: #714921;
 }
 
 /* Footer Bottom */
@@ -104,7 +177,16 @@
   color: var(--clr-text-light);
 }
 
-/* Credit Section in Footer matching bettinabalazs.com */
+.borbas-credit {
+  font-size: 0.75rem;
+  color: var(--clr-text-light);
+}
+
+.borbas-credit strong {
+  color: var(--clr-primary);
+}
+
+/* Credit Section in Contact / Footer matching bettinabalazs.com */
 .credit-section {
   display: flex;
   justify-content: center;
@@ -148,25 +230,32 @@
   transform: scale(1.04);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .footer-container {
-    flex-direction: column;
-    gap: 40px;
+    grid-template-columns: 1fr 1fr;
+    gap: 36px;
   }
-  
-  .footer-links-group {
-    width: 100%;
-    justify-content: space-between;
-    gap: 30px;
-  }
-  
-  .footer-bottom-container {
-    flex-direction: column;
-    gap: 15px;
-    text-align: center;
-  }
-  
+}
+
+@media (max-width: 768px) {
   .credit-logo {
     height: 36px;
+  }
+}
+
+@media (max-width: 640px) {
+  .footer-container {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+
+  .footer-brand {
+    max-width: 100%;
+  }
+
+  .footer-bottom-container {
+    flex-direction: column;
+    gap: 12px;
+    text-align: center;
   }
 }
