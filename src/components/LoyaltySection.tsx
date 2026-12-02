@@ -9,22 +9,23 @@ export const LoyaltySection: React.FC = () => {
         <div className="loyalty-header-block text-center">
           <div className="luxury-pill">
             <Sparkles size={14} />
-            <span>Százszorszép Klub • Alap, Ezüst, Arany, Platina</span>
+            <span>A törődés, ami visszatér hozzád • Alap, Arany, Prémium VIP</span>
           </div>
-          <h2 className="section-title">Százszorszép Hűségkártya</h2>
+          <h2 className="section-title">Százszorszép Hűségprogram</h2>
           <p className="section-description">
-            Értékeljük a hűségedet! Csatlakozz ingyenesen a Százszorszép Klubhoz, gyűjts hűségpontokat
-            kozmetikai kezeléseid után (<strong>1 pont = 1 Ft</strong>), lépj szintet és élvezd a születésnapi ajándékpontokat!
+            Minden <strong>100 Ft</strong> kifizetett kozmetikai kezelés után <strong>1 gyűjtőpont</strong> jár,
+            amelyet <strong>5 Ft kedvezményként</strong> válthatsz be! Gyűjts 24 hónapos érvényességgel, lépj
+            szintet örökre, és élvezd az éves <strong>500 pontos (2 500 Ft)</strong> születésnapi ajándékot.
           </p>
         </div>
 
         <div className="loyalty-cta-banner glass">
           <div className="cta-content">
             <div className="cta-text-group">
-              <span className="cta-badge">Digitális Pontgyűjtő Kártya</span>
-              <h3 className="cta-heading">Lépj be a Százszorszép Klubba még ma!</h3>
+              <span className="cta-badge">Digitális Hűségkártya</span>
+              <h3 className="cta-heading">Lépj be a Százszorszép Hűségprogramba még ma!</h3>
               <p className="cta-sub">
-                Kövesd egyenlegedet, szintbónuszaidat és foglalásaidat egyetlen érintéssel a telefonodon – műanyag kártya nélkül.
+                Kövesd elérhető pontjaidat, lejárati dátumaidat, szintedet és foglalásaidat egyetlen érintéssel a telefonodon.
               </p>
             </div>
             <div className="cta-btn-group">
@@ -38,15 +39,15 @@ export const LoyaltySection: React.FC = () => {
           <div className="cta-trust-row">
             <div className="trust-item">
               <CheckCircle2 size={16} />
-              <span>1 pont = 1 Ft beváltási érték</span>
+              <span>100 Ft = 1 pt • 1 pt = 5 Ft kedvezmény</span>
             </div>
             <div className="trust-item">
               <ShieldCheck size={16} />
-              <span>4 exkluzív klubszint (Platináig)</span>
+              <span>Elért szinted sosem vész el</span>
             </div>
             <div className="trust-item">
               <Gift size={16} />
-              <span>Éves születésnapi pontajándék</span>
+              <span>500 születésnapi pont (2 500 Ft)</span>
             </div>
           </div>
         </div>

@@ -63,10 +63,12 @@ interface ScannedUser {
   birth_date?: string;
   points_balance: number;
   total_spent: number;
+  lifetime_earned_points: number;
+  marketing_opt_in?: boolean;
   tier: string;
   tier_label?: string;
   next_tier_label?: string | null;
-  remaining_to_next_huf?: number;
+  remaining_to_next_points?: number;
   rewards_redeemed: number;
   qr_token: string;
 }
@@ -76,14 +78,11 @@ const DOW_LABELS = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'P
 const EMAIL_TYPE_LABELS: Record<string, string> = {
   loyalty_welcome: 'Üdvözlő levél (Új tag)',
   loyalty_points_added: 'Pontjóváírás értesítő',
+  loyalty_near_tier: 'Közel a szintlépéshez (Marketing)',
   loyalty_tier_up: 'Szintlépés gratuláció',
   loyalty_birthday: 'Születésnapi ajándékpont',
-  loyalty_expiry_1: 'Év végi figyelmeztető (1/3)',
-  loyalty_expiry_2: 'Év végi figyelmeztető (2/3)',
-  loyalty_expiry_3: 'Év végi figyelmeztető (3/3)',
-  loyalty_downgrade_3m: 'Inaktivitás (3 hónap)',
-  loyalty_downgrade_5m: 'Inaktivitás (5 hónap)',
-  loyalty_downgrade_1w: 'Utolsó hét a visszaesésig',
+  loyalty_redeem: 'Pontbeváltási visszaigazolás',
+  loyalty_expiry_30d: 'Pontlejárati emlékeztető (30 nap)',
   booking_confirmation: 'Foglalás visszaigazolás',
   booking_reminder_2w: 'Időpont-emlékeztető (2 hét)',
   booking_reminder_1w: 'Időpont-emlékeztető (1 hét)',
@@ -115,12 +114,15 @@ export const SalonAdmin: React.FC = () => {
   // Hűségpult állapotok
   const [scanning, setScanning] = useState(false);
   const [scannedUser, setScannedUser] = useState<ScannedUser | null>(null);
+  const [userLots, setUserLots] = useState<any[]>([]);
   const [userHistory, setUserHistory] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [earnServiceId, setEarnServiceId] = useState('');
   const [earnAmount, setEarnAmount] = useState('');
   const [redeemAmount, setRedeemAmount] = useState('');
   const [redeemServiceId, setRedeemServiceId] = useState('');
+  const [adjustDelta, setAdjustDelta] = useState('');
+  const [adjustNote, setAdjustNote] = useState('');
   const [clientPinView, setClientPinView] = useState<string | null>(null);
   const [showAddGuest, setShowAddGuest] = useState(false);
   const [newGuestName, setNewGuestName] = useState('');
@@ -323,6 +325,7 @@ export const SalonAdmin: React.FC = () => {
     const data = await res.json();
     if (res.ok && data.success) {
       setScannedUser(data.user);
+      setUserLots(data.lots || []);
       setUserHistory(data.history || []);
     } else {
       setScannedUser(null);
@@ -332,9 +335,12 @@ export const SalonAdmin: React.FC = () => {
 
   const handleBackToGuestList = () => {
     setScannedUser(null);
+    setUserLots([]);
     setUserHistory([]);
     setClientPinView(null);
     setRedeemAmount('');
+    setAdjustDelta('');
+    setAdjustNote('');
     setStatusMessage(null);
   };
 
@@ -377,6 +383,28 @@ export const SalonAdmin: React.FC = () => {
     setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
     if (res.ok) {
       setRedeemAmount('');
+      lookupGuest(scannedUser.qr_token);
+      loadAdminWorkspace();
+    }
+  };
+
+  const handleAdjustPoints = async () => {
+    if (!scannedUser) return;
+    const res = await fetch('/api/admin/points', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'adjust',
+        userId: scannedUser.id,
+        delta: Number(adjustDelta || 0),
+        note: adjustNote,
+      }),
+    });
+    const data = await res.json();
+    setStatusMessage({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+    if (res.ok) {
+      setAdjustDelta('');
+      setAdjustNote('');
       lookupGuest(scannedUser.qr_token);
       loadAdminWorkspace();
     }
@@ -558,21 +586,19 @@ export const SalonAdmin: React.FC = () => {
     }
   };
 
-  // Segédszámítások a pofonegyszerű Hűségpulthoz
+  // Segédszámítások az új szabályzat alapján (100 Ft = 1 pt, 1 pt = 5 Ft, min 10 000 Ft, max 50%)
   const selectedEarnService = services.find((s) => s.id === earnServiceId);
   const earnIsEligible = selectedEarnService ? selectedEarnService.points_eligible === 1 : true;
-  const expectedEarnPoints = earnIsEligible ? Math.floor((Number(earnAmount || 0) * 0.5) / 10) : 0;
+  const expectedEarnPoints = earnIsEligible ? Math.floor(Number(earnAmount || 0) / 100) : 0;
 
   const selectedRedeemService = services.find((s) => s.id === redeemServiceId);
   const redeemAllowedForService = selectedRedeemService ? selectedRedeemService.points_redeemable === 1 : true;
   const userPts = Number(scannedUser?.points_balance || 0);
   const svcPrice = selectedRedeemService ? selectedRedeemService.price : 20000;
   const maxRedeemableForService =
-    !redeemAllowedForService || userPts < 10000
+    !redeemAllowedForService || svcPrice < 10000 || userPts <= 0
       ? 0
-      : userPts > 50000
-        ? Math.min(userPts, Math.floor(svcPrice * 0.5))
-        : Math.min(userPts, svcPrice);
+      : Math.min(userPts, Math.floor(Math.floor(svcPrice * 0.5) / 5));
 
   // Szűrt foglalások
   const filteredBookings = bookings.filter((b) =>
@@ -803,20 +829,24 @@ export const SalonAdmin: React.FC = () => {
 
                     <div className="su-stats-grid">
                       <div>
-                        <span>Beváltható egyenleg</span>
+                        <span>Elérhető egyenleg</span>
                         <strong>{scannedUser.points_balance.toLocaleString('hu-HU')} pt</strong>
-                        <small>= {scannedUser.points_balance.toLocaleString('hu-HU')} Ft kedvezmény</small>
+                        <small>= {(scannedUser.points_balance * 5).toLocaleString('hu-HU')} Ft kedvezmény (1 pt = 5 Ft)</small>
                       </div>
                       <div>
-                        <span>Összesített költés</span>
-                        <strong>{scannedUser.total_spent.toLocaleString('hu-HU')} Ft</strong>
-                        <small>{scannedUser.next_tier_label ? `Még ${(scannedUser.remaining_to_next_huf || 0).toLocaleString('hu-HU')} Ft → ${scannedUser.next_tier_label}` : 'Maximális Platina szint ✨'}</small>
+                        <span>Összesített gyűjtőpont</span>
+                        <strong>{(scannedUser.lifetime_earned_points || 0).toLocaleString('hu-HU')} pt</strong>
+                        <small>
+                          {scannedUser.next_tier_label
+                            ? `Még ${(scannedUser.remaining_to_next_points || 0).toLocaleString('hu-HU')} pt → ${scannedUser.next_tier_label}`
+                            : 'Maximális Prémium VIP szint ✨'}
+                        </small>
                       </div>
                     </div>
 
-                    {/* 1. Pontjóváírás */}
+                    {/* 1. Pontjóváírás (100 Ft = 1 pt) */}
                     <div className="su-action-box">
-                      <h4>1. Pont jóváírás kezelés után</h4>
+                      <h4>1. Pont jóváírás (100 Ft = 1 pont)</h4>
                       <div className="su-row">
                         <select
                           value={earnServiceId}
@@ -843,14 +873,14 @@ export const SalonAdmin: React.FC = () => {
                       <div className={`su-calc-hint ${earnIsEligible ? 'ok' : 'warn'}`}>
                         <Info size={14} />
                         {earnIsEligible
-                          ? `Ehhez az összeghez +${expectedEarnPoints.toLocaleString('hu-HU')} pont jár.`
+                          ? `Ehhez a kifizetéshez +${expectedEarnPoints.toLocaleString('hu-HU')} pont (= ${(expectedEarnPoints * 5).toLocaleString('hu-HU')} Ft kedvezmény) jár, 24 hónapig érvényes.`
                           : 'Dióda lézeres és esztétikai kezelések után a szabályzat szerint 0 pont jár.'}
                       </div>
                     </div>
 
-                    {/* 2. Pontbeváltás */}
+                    {/* 2. Pontbeváltás FIFO-elvvel (min 10 000 Ft kezelés, max 50%) */}
                     <div className="su-action-box">
-                      <h4>2. Pont beváltás (kedvezmény adása)</h4>
+                      <h4>2. Pont beváltás (FIFO – min. 10 000 Ft-os kezelés, max. 50%)</h4>
                       <div className="su-row">
                         <select value={redeemServiceId} onChange={(e) => setRedeemServiceId(e.target.value)}>
                           {services.map((s) => (
@@ -861,7 +891,7 @@ export const SalonAdmin: React.FC = () => {
                         </select>
                         <input
                           type="number"
-                          placeholder="Pont (Ft)"
+                          placeholder="Beváltandó pt"
                           value={redeemAmount}
                           disabled={maxRedeemableForService === 0}
                           onChange={(e) => setRedeemAmount(e.target.value)}
@@ -872,7 +902,7 @@ export const SalonAdmin: React.FC = () => {
                             className="btn-sm-outline"
                             onClick={() => setRedeemAmount(String(maxRedeemableForService))}
                           >
-                            Max ({maxRedeemableForService.toLocaleString('hu-HU')})
+                            Max ({maxRedeemableForService.toLocaleString('hu-HU')} pt)
                           </button>
                         )}
                         <button
@@ -887,11 +917,51 @@ export const SalonAdmin: React.FC = () => {
                         <Info size={14} />
                         {!redeemAllowedForService
                           ? 'Dióda lézeres vagy esztétikai kezelésre nem váltható be pont.'
-                          : userPts < 10000
-                            ? `Még ${(10000 - userPts).toLocaleString('hu-HU')} pont hiányzik a 10 000 pontos beváltási minimumhoz.`
-                            : `Erre a kezelésre legfeljebb ${maxRedeemableForService.toLocaleString('hu-HU')} pont váltható be.`}
+                          : svcPrice < 10000
+                            ? `Pontbeváltás csak legalább 10 000 Ft-os kezelésre lehetséges (ez a kezelés ${svcPrice.toLocaleString('hu-HU')} Ft).`
+                            : userPts <= 0
+                              ? 'Nincs felhasználható pontegyenleg.'
+                              : `Erre a kezelésre legfeljebb ${maxRedeemableForService.toLocaleString('hu-HU')} pont (= ${(maxRedeemableForService * 5).toLocaleString('hu-HU')} Ft kedvezmény) váltható be (legrégebbi pontok fogynak el először).`}
                       </div>
                     </div>
+
+                    {/* 3. Admin pontkorrekció indoklással */}
+                    {session.role === 'admin' && (
+                      <div className="su-action-box">
+                        <h4>3. Kézi pontkorrekció indoklással</h4>
+                        <div className="su-row">
+                          <input
+                            type="number"
+                            placeholder="+/- pont"
+                            value={adjustDelta}
+                            onChange={(e) => setAdjustDelta(e.target.value)}
+                          />
+                          <input
+                            type="text"
+                            style={{ flex: 1, minWidth: 160 }}
+                            placeholder="Kötelező indoklás (pl. Jóváírási hiba)"
+                            value={adjustNote}
+                            onChange={(e) => setAdjustNote(e.target.value)}
+                          />
+                          <button onClick={handleAdjustPoints} className="btn-sm-outline" disabled={!adjustDelta || !adjustNote.trim()}>
+                            Korrekció rögzítése
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Aktív FIFO tételek */}
+                    {userLots.length > 0 && (
+                      <div className="su-history">
+                        <h4>Aktív pontok lejárat szerint (FIFO)</h4>
+                        {userLots.map((l) => (
+                          <div key={l.id} className="su-hist-row">
+                            <span>{l.source_type === 'BIRTHDAY' ? '🎂 Szülinapi pont' : l.service_name} (lejár: <strong>{l.expires_at}</strong>)</span>
+                            <strong>{l.remaining_points} pt</strong>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="su-pin-row">
                       <button

@@ -1,5 +1,5 @@
 // functions/lib/types.ts
-// Közös backend típusok Cloudflare Pages Functions + Cron Worker számára
+// Közös backend típusok (Százszorszép Hűségprogram + Online Foglaló)
 
 export interface Env {
   DB: D1Database;
@@ -7,13 +7,13 @@ export interface Env {
   ADMIN_PIN?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
-  EMAIL_MODE?: string; // 'sandbox' | 'live'
-  EMAIL_WHITELIST?: string; // vesszővel elválasztott teszt e-mailek
+  EMAIL_MODE?: string;
+  EMAIL_WHITELIST?: string;
   SESSION_SECRET?: string;
   TEST_SECRET?: string;
 }
 
-export type TierKey = 'alap' | 'ezust' | 'arany' | 'platina';
+export type TierKey = 'alap' | 'arany' | 'premium';
 
 export interface StaffSession {
   kind: 'staff';

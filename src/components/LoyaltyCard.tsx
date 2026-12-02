@@ -1,5 +1,5 @@
 // src/components/LoyaltyCard.tsx
-// Borbás Webdesign Luxury Standard - Százszorszép Klub 2.0 (Pont- és Szintrendszer + Saját Foglalások)
+// Borbás Webdesign Luxury Standard - Százszorszép Hűségprogram (100 Ft = 1 pt, 1 pt = 5 Ft, FIFO lejárat, 3 szint)
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -18,9 +18,16 @@ import {
   FileText,
   History,
   X,
+  Clock,
 } from 'lucide-react';
 import { QRCodeDisplay } from './QRCodeDisplay';
-import { CLUB_RULES_SECTIONS, LOYALTY_CONFIG, TIERS, type TierKey } from '../shared/loyaltyConfig';
+import {
+  CLUB_RULES_SECTIONS,
+  LOYALTY_CONFIG,
+  SHORT_GUEST_RULES,
+  TIERS,
+  type TierKey,
+} from '../shared/loyaltyConfig';
 import './LoyaltyCard.css';
 
 interface UserData {
@@ -29,19 +36,26 @@ interface UserData {
   phone?: string;
   email?: string;
   birth_date?: string;
-  picture?: string;
-  stamps: number;
-  total_stamps: number;
-  rewards_redeemed: number;
   points_balance: number;
   total_spent: number;
+  lifetime_earned_points: number;
+  marketing_opt_in: boolean;
   tier: TierKey;
   tier_label?: string;
   next_tier?: TierKey | null;
   next_tier_label?: string | null;
-  remaining_to_next_huf?: number;
-  terms_accepted_at?: string;
+  remaining_to_next_points?: number;
   qr_token: string;
+}
+
+interface PointLot {
+  id: number;
+  source_type: 'TREATMENT' | 'BIRTHDAY' | 'ADJUST';
+  initial_points: number;
+  remaining_points: number;
+  earned_at: string;
+  expires_at: string;
+  service_name?: string;
 }
 
 interface PointsLogItem {
@@ -74,6 +88,7 @@ export const LoyaltyCard: React.FC = () => {
     }
   });
 
+  const [lots, setLots] = useState<PointLot[]>([]);
   const [history, setHistory] = useState<PointsLogItem[]>([]);
   const [myBookings, setMyBookings] = useState<MyBookingItem[]>([]);
   const [showRulesModal, setShowRulesModal] = useState(false);
@@ -86,8 +101,9 @@ export const LoyaltyCard: React.FC = () => {
   const [birthDateInput, setBirthDateInput] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
 
-  // Profil kiegészítő mezők (ha régebbi felhasználónak hiányzik email/születésnap)
+  // Profil kiegészítő mezők
   const [profileEmail, setProfileEmail] = useState('');
   const [profileBirth, setProfileBirth] = useState('');
 
@@ -114,6 +130,7 @@ export const LoyaltyCard: React.FC = () => {
       const data = await res.json();
       if (res.ok && data.success && data.user) {
         persistUser(data.user);
+        setLots(data.lots || []);
         setHistory(data.history || []);
       }
     } catch (err) {
@@ -168,8 +185,9 @@ export const LoyaltyCard: React.FC = () => {
           pin: pinInput,
           name: authMode === 'register' ? nameInput : undefined,
           email: authMode === 'register' ? emailInput : undefined,
-          birthDate: authMode === 'register' ? birthDateInput : undefined,
+          birthDate: authMode === 'register' && birthDateInput ? birthDateInput : undefined,
           termsAccepted: authMode === 'register' ? termsAccepted : undefined,
+          marketingOptIn: authMode === 'register' ? marketingOptIn : undefined,
         }),
       });
 
@@ -210,6 +228,7 @@ export const LoyaltyCard: React.FC = () => {
       if (res.ok && data.success) {
         persistUser(data.user);
         setInfoMsg('Profil adatok elmentve!');
+        loadCardData({ userId: user.id });
       } else {
         setError(data.error || 'Nem sikerült menteni a profilt.');
       }
@@ -220,6 +239,24 @@ export const LoyaltyCard: React.FC = () => {
     }
   };
 
+  const handleToggleMarketing = async (nextVal: boolean) => {
+    if (!user) return;
+    const res = await fetch('/api/auth/client', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_profile',
+        userId: user.id,
+        marketingOptIn: nextVal,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      persistUser(data.user);
+      setInfoMsg(nextVal ? 'Marketing értesítők bekapcsolva.' : 'Leiratkoztál a marketing értesítőkről.');
+    }
+  };
+
   const handleCancelBooking = async (bookingId: string) => {
     if (!window.confirm('Biztosan lemondod ezt a foglalást?')) return;
     const res = await fetch('/api/booking/my', {
@@ -227,13 +264,12 @@ export const LoyaltyCard: React.FC = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'cancel', bookingId }),
     });
-    if (res.ok) {
-      loadMyBookings();
-    }
+    if (res.ok) loadMyBookings();
   };
 
   const handleLogout = async () => {
     persistUser(null);
+    setLots([]);
     setHistory([]);
     setMyBookings([]);
     await fetch('/api/auth/client', {
@@ -243,19 +279,17 @@ export const LoyaltyCard: React.FC = () => {
     }).catch(() => {});
   };
 
-  const needsProfileCompletion =
-    user &&
-    (!user.email || user.email.endsWith('.local') || !user.birth_date);
-
-  const tierDef = user ? TIERS[user.tier || 'alap'] : TIERS.alap;
+  const needsProfileCompletion = user && (!user.email || user.email.endsWith('.local'));
+  const tierKey: TierKey = user?.tier && user.tier in TIERS ? user.tier : 'alap';
+  const tierDef = TIERS[tierKey];
   const ptsBalance = Number(user?.points_balance || 0);
-  const totalSpent = Number(user?.total_spent || 0);
-  const canRedeemNow = ptsBalance >= LOYALTY_CONFIG.minRedeemPoints;
+  const discountValueHuf = ptsBalance * LOYALTY_CONFIG.pointValueHuf;
+  const lifetimePts = Number(user?.lifetime_earned_points || 0);
 
   let progressPercent = 100;
-  if (tierDef.maxSpent !== null) {
-    const span = tierDef.maxSpent - tierDef.minSpent;
-    const within = Math.max(0, totalSpent - tierDef.minSpent);
+  if (tierDef.maxLifetimePoints !== null) {
+    const span = tierDef.maxLifetimePoints + 1 - tierDef.minLifetimePoints;
+    const within = Math.max(0, lifetimePts - tierDef.minLifetimePoints);
     progressPercent = Math.min(100, Math.round((within / span) * 100));
   }
 
@@ -275,7 +309,6 @@ export const LoyaltyCard: React.FC = () => {
           )}
         </div>
 
-        {/* NEM BELÉPETT ÁLLAPOT */}
         {!user ? (
           <motion.div
             className="loyalty-welcome-card"
@@ -286,9 +319,9 @@ export const LoyaltyCard: React.FC = () => {
             <div className="loyalty-crown-badge">
               <Sparkles size={24} className="gold-icon" />
             </div>
-            <h1 className="loyalty-title">Százszorszép Klub</h1>
+            <h1 className="loyalty-title">Százszorszép Hűségprogram</h1>
             <p className="loyalty-subtitle">
-              Lépj be digitális hűségkártyádhoz, kövesd pontjaidat (<strong>1 pont = 1 Ft</strong>), szintjeidet és időpontjaidat!
+              <em>A törődés, ami visszatér hozzád.</em> • Minden <strong>100 Ft</strong> után <strong>1 pont</strong> jár, <strong>1 pont = 5 Ft kedvezmény</strong>!
             </p>
 
             <div className="auth-mode-tabs">
@@ -323,7 +356,7 @@ export const LoyaltyCard: React.FC = () => {
                 {authMode === 'register' && (
                   <div className="input-group-luxury">
                     <label htmlFor="client-name">
-                      <UserIcon size={14} /> Teljes neved
+                      <UserIcon size={14} /> Teljes neved *
                     </label>
                     <input
                       id="client-name"
@@ -338,7 +371,7 @@ export const LoyaltyCard: React.FC = () => {
 
                 <div className="input-group-luxury">
                   <label htmlFor="client-phone">
-                    <Phone size={14} /> Telefonszámod
+                    <Phone size={14} /> Telefonszámod *
                   </label>
                   <input
                     id="client-phone"
@@ -354,7 +387,7 @@ export const LoyaltyCard: React.FC = () => {
                   <>
                     <div className="input-group-luxury">
                       <label htmlFor="client-email">
-                        <Mail size={14} /> E-mail címed (értesítőkhöz)
+                        <Mail size={14} /> E-mail címed (pontértesítőkhöz) *
                       </label>
                       <input
                         id="client-email"
@@ -368,14 +401,13 @@ export const LoyaltyCard: React.FC = () => {
 
                     <div className="input-group-luxury">
                       <label htmlFor="client-birthdate">
-                        <Calendar size={14} /> Születési dátum (szülinapi pontokhoz)
+                        <Calendar size={14} /> Születési dátum (opcionális – +500 szülinapi pont)
                       </label>
                       <input
                         id="client-birthdate"
                         type="date"
                         value={birthDateInput}
                         onChange={(e) => setBirthDateInput(e.target.value)}
-                        required
                       />
                     </div>
                   </>
@@ -383,7 +415,7 @@ export const LoyaltyCard: React.FC = () => {
 
                 <div className="input-group-luxury">
                   <label htmlFor="client-pin">
-                    <KeyRound size={14} /> 4 jegyű PIN kód
+                    <KeyRound size={14} /> 4 jegyű PIN kód *
                   </label>
                   <input
                     id="client-pin"
@@ -398,23 +430,37 @@ export const LoyaltyCard: React.FC = () => {
                 </div>
 
                 {authMode === 'register' && (
-                  <label className="terms-checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={termsAccepted}
-                      onChange={(e) => setTermsAccepted(e.target.checked)}
-                    />
-                    <span>
-                      Elfogadom az <a href="/adatkezeles" target="_blank">Adatkezelési tájékoztatót</a> és a{' '}
-                      <button type="button" className="inline-link-btn" onClick={() => setShowRulesModal(true)}>
-                        Százszorszép Klub szabályzatát
-                      </button>.
-                    </span>
-                  </label>
+                  <div className="consent-stack">
+                    <label className="terms-checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={termsAccepted}
+                        onChange={(e) => setTermsAccepted(e.target.checked)}
+                      />
+                      <span>
+                        Elfogadom az <a href="/adatkezeles" target="_blank">Adatkezelési tájékoztatót</a> és a{' '}
+                        <button type="button" className="inline-link-btn" onClick={() => setShowRulesModal(true)}>
+                          Hűségprogram szabályzatát
+                        </button> (kötelező a pontnyilvántartáshoz). *
+                      </span>
+                    </label>
+
+                    <label className="terms-checkbox-label">
+                      <input
+                        type="checkbox"
+                        data-testid="marketing-opt-in-checkbox"
+                        checked={marketingOptIn}
+                        onChange={(e) => setMarketingOptIn(e.target.checked)}
+                      />
+                      <span>
+                        Hozzájárulok, hogy hűségprogram-emlékeztetőket és különleges ajánlatokat kapjak e-mailben (max. havi 2 levél, bármikor leiratkozható).
+                      </span>
+                    </label>
+                  </div>
                 )}
 
                 <button type="submit" className="client-submit-btn" disabled={loading}>
-                  {authMode === 'login' ? 'Kártyám Megnyitása' : 'Csatlakozom a Klubhoz'}
+                  {authMode === 'login' ? 'Kártyám Megnyitása' : 'Csatlakozom a Hűségprogramhoz'}
                 </button>
               </form>
             )}
@@ -422,20 +468,19 @@ export const LoyaltyCard: React.FC = () => {
             <div className="loyalty-benefits-preview">
               <div className="benefit-item">
                 <Award size={18} />
-                <span>Alap, Ezüst, Arany & Platina szintek extra bónuszokkal</span>
+                <span>3 szint: Alap, Arany & Prémium VIP (visszasorolás nélkül)</span>
               </div>
               <div className="benefit-item">
                 <Gift size={18} />
-                <span>Születésnapi ajándékpontok (500 – 1 500 Ft értékben)</span>
+                <span>Évi 500 születésnapi ajándékpont (2 500 Ft kedvezmény)</span>
               </div>
               <div className="benefit-item">
                 <ShieldCheck size={18} />
-                <span>1 pont = 1 Ft • Átlátható ponttörténet és előfoglalás</span>
+                <span>24 hónapos érvényesség • FIFO-elvvel a pontokért</span>
               </div>
             </div>
           </motion.div>
         ) : (
-          /* BELÉPETT ÁLLAPOT */
           <motion.div
             className="loyalty-dashboard"
             initial={{ opacity: 0, scale: 0.97 }}
@@ -445,38 +490,36 @@ export const LoyaltyCard: React.FC = () => {
             {infoMsg && <div className="loyalty-info-banner">{infoMsg}</div>}
             {error && <div className="loyalty-error-box">{error}</div>}
 
-            {/* Profil kiegészítés ha régi felhasználó */}
             {needsProfileCompletion && (
               <form onSubmit={handleProfileComplete} className="profile-complete-box">
-                <h3>🎂 Születésnapi pontok & E-mail értesítők aktiválása</h3>
-                <p>Add meg az e-mail címed és születési dátumod, hogy ne maradj le az éves születésnapi pontjaidról!</p>
+                <h3>🌸 Profil kiegészítése</h3>
+                <p>Add meg a valós e-mail címed (és opcionálisan születési dátumod), hogy megkapd a pontértesítőket és az évi 500 születésnapi pontot!</p>
                 <div className="profile-inputs-row">
                   <input
                     type="email"
                     placeholder="E-mail cím"
                     value={profileEmail}
                     onChange={(e) => setProfileEmail(e.target.value)}
-                    required={!user.email || user.email.endsWith('.local')}
+                    required
                   />
                   <input
                     type="date"
                     value={profileBirth}
                     onChange={(e) => setProfileBirth(e.target.value)}
-                    required={!user.birth_date}
                   />
                 </div>
                 <button type="submit" className="client-submit-btn">Adatok mentése</button>
               </form>
             )}
 
-            {/* Fő Arany/Platina Hűségkártya 2.0 */}
-            <div className={`digital-card tier-theme-${user.tier || 'alap'}`}>
+            {/* Fő Digitális Kártya */}
+            <div className={`digital-card tier-theme-${tierKey}`}>
               <div className="card-header-top">
                 <div className="brand-badge-sm">
                   <Sparkles size={14} />
-                  <span>SZÁZSZORSZÉP KLUB</span>
+                  <span>SZÁZSZORSZÉP HŰSÉGKÁRTYA</span>
                 </div>
-                <span className={`tier-pill tier-pill-${user.tier || 'alap'}`}>
+                <span className={`tier-pill tier-pill-${tierKey}`} data-testid="card-tier-pill">
                   <Award size={13} />
                   {tierDef.label}
                 </span>
@@ -491,21 +534,23 @@ export const LoyaltyCard: React.FC = () => {
               </div>
 
               <div className="points-hero-block">
-                <div className="points-balance-label">Beváltható pontegyenleg</div>
+                <div className="points-balance-label">Elérhető pontegyenleged</div>
                 <div className="points-balance-value" data-testid="card-points-balance">
                   {ptsBalance.toLocaleString('hu-HU')} <span>pont</span>
                 </div>
-                <div className="points-huf-hint">= {ptsBalance.toLocaleString('hu-HU')} Ft értékű kozmetikai kedvezmény</div>
+                <div className="points-huf-hint">
+                  = <strong>{discountValueHuf.toLocaleString('hu-HU')} Ft</strong> kedvezmény (1 pont = 5 Ft)
+                </div>
               </div>
 
-              {/* Szintlépés sáv */}
+              {/* Szintlépéshez számító összesített gyűjtőpontok */}
               <div className="tier-progress-box">
                 <div className="tier-progress-labels">
-                  <span>Összesített költés: <strong>{totalSpent.toLocaleString('hu-HU')} Ft</strong></span>
+                  <span>Összesített gyűjtőpont: <strong data-testid="card-lifetime-points">{lifetimePts.toLocaleString('hu-HU')} pt</strong></span>
                   {user.next_tier_label ? (
-                    <span>Még <strong>{(user.remaining_to_next_huf || 0).toLocaleString('hu-HU')} Ft</strong> → {user.next_tier_label}</span>
+                    <span>Még <strong>{(user.remaining_to_next_points || 0).toLocaleString('hu-HU')} pt</strong> → {user.next_tier_label}</span>
                   ) : (
-                    <span>✨ Maximális Platina szint</span>
+                    <span>✨ Maximális Prémium VIP szint</span>
                   )}
                 </div>
                 <div className="tier-progress-track">
@@ -513,18 +558,13 @@ export const LoyaltyCard: React.FC = () => {
                 </div>
               </div>
 
-              {/* Beváltási állapot */}
-              <div className={`redeem-status-banner ${canRedeemNow ? 'ready' : 'locked'}`}>
+              <div className={`redeem-status-banner ${ptsBalance > 0 ? 'ready' : 'locked'}`}>
                 <Gift size={18} />
-                {canRedeemNow ? (
-                  <span>
-                    🎉 Elérted a 10 000 pontos küszöböt! {ptsBalance > 50000 ? '50 000 pont felett max. a listaár 50%-áig váltható be.' : 'Teljes egészében beváltható kozmetikai kezelésre!'}
-                  </span>
-                ) : (
-                  <span>
-                    Még <strong>{(LOYALTY_CONFIG.minRedeemPoints - ptsBalance).toLocaleString('hu-HU')} pont</strong> szükséges a beváltási minimumhoz (10 000 pont).
-                  </span>
-                )}
+                <span>
+                  {ptsBalance > 0
+                    ? `Beváltható legalább 10 000 Ft-os kozmetikai kezelésnél, max. a kezelés árának 50%-áig (${discountValueHuf.toLocaleString('hu-HU')} Ft értékig).`
+                    : 'Minden 100 Ft kozmetikai kezelés után 1 pont jár (= 5 Ft kedvezmény).'}
+                </span>
               </div>
 
               <div className="card-footer-actions">
@@ -538,6 +578,28 @@ export const LoyaltyCard: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Pontonkénti Lejárati Dátumok (FIFO) */}
+            {lots.length > 0 && (
+              <div className="card-section-box" data-testid="card-lots-section">
+                <h3><Clock size={16} /> Aktív pontok lejárati dátuma (FIFO)</h3>
+                <div className="points-history-list">
+                  {lots.map((l) => (
+                    <div key={l.id} className="points-history-row">
+                      <div>
+                        <div className="hist-title">
+                          {l.source_type === 'BIRTHDAY' ? '🎂 Születésnapi bónuszpont' : l.service_name || 'Kezelési pont'}
+                        </div>
+                        <div className="hist-date">
+                          Jóváírva: {l.earned_at} • <strong>Lejár: {l.expires_at}</strong>
+                        </div>
+                      </div>
+                      <div className="hist-delta pos">{l.remaining_points.toLocaleString('hu-HU')} pt</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* QR Kártya szekció */}
             <div className="qr-card-section">
@@ -567,9 +629,7 @@ export const LoyaltyCard: React.FC = () => {
                       <div className="mini-right">
                         <span className="status-tag">{b.status === 'confirmed' ? 'Aktív' : b.status === 'completed' ? 'Teljesítve' : 'Lemondva'}</span>
                         {b.status === 'confirmed' && (
-                          <button onClick={() => handleCancelBooking(b.id)} className="mini-cancel-btn">
-                            Lemondás
-                          </button>
+                          <button onClick={() => handleCancelBooking(b.id)} className="mini-cancel-btn">Lemondás</button>
                         )}
                       </div>
                     </div>
@@ -580,7 +640,7 @@ export const LoyaltyCard: React.FC = () => {
 
             {/* Ponttörténet */}
             <div className="card-section-box">
-              <h3><History size={16} /> Pontmozgás napló</h3>
+              <h3><History size={16} /> Tranzakciótörténet</h3>
               {history.length === 0 ? (
                 <p className="empty-hint">Még nincs rögzített pontmozgásod.</p>
               ) : (
@@ -600,7 +660,7 @@ export const LoyaltyCard: React.FC = () => {
               )}
             </div>
 
-            {/* Aktuális szint előnyei */}
+            {/* Szint előnyök & Kommunikációs beállítások */}
             <div className="card-section-box">
               <h3><Award size={16} /> {tierDef.label} előnyei</h3>
               <ul className="perks-ul">
@@ -608,20 +668,33 @@ export const LoyaltyCard: React.FC = () => {
                   <li key={idx}>✨ {p}</li>
                 ))}
               </ul>
+              <div className="mkt-toggle-box">
+                <label className="terms-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(user.marketing_opt_in)}
+                    onChange={(e) => handleToggleMarketing(e.target.checked)}
+                  />
+                  <span>Kérek marketing-értesítőket (pl. „Már csak 300 pont választ el” – max. havi 2 e-mail).</span>
+                </label>
+              </div>
             </div>
           </motion.div>
         )}
       </div>
 
-      {/* Klubszabályzat Modal (I–VII.) */}
+      {/* Szabályzat Modal */}
       {showRulesModal && (
         <div className="rules-modal-overlay" onClick={() => setShowRulesModal(false)}>
           <div className="rules-modal-box" onClick={(e) => e.stopPropagation()}>
             <div className="rules-modal-head">
-              <h2>Százszorszép Klub Szabályzat</h2>
+              <h2>Százszorszép Hűségprogram Szabályzat</h2>
               <button onClick={() => setShowRulesModal(false)} className="close-icon-btn"><X size={20} /></button>
             </div>
             <div className="rules-modal-body">
+              <p style={{ fontSize: '0.84rem', color: '#475569', background: '#faf9f6', padding: 12, borderRadius: 12, margin: 0 }}>
+                {SHORT_GUEST_RULES}
+              </p>
               {CLUB_RULES_SECTIONS.map((sec) => (
                 <div key={sec.roman} className="rules-sec-block">
                   <h4>{sec.roman} {sec.title}</h4>

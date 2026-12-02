@@ -1,8 +1,9 @@
 // functions/lib/email.ts
-// Resend e-mail integráció + Dev Sandbox védelem + Mind a 10 szalon HTML e-mail sablon
+// Resend e-mail integráció, Sandbox védelem, havi 2 marketing korlát, leiratkozás & Százszorszép HTML sablonok
 
 import type { Env, TierKey } from './types';
-import { TIER_SPECS } from './loyaltyRules';
+import { RULES, TIER_SPECS } from './loyaltyRules';
+import { getCurrentDate, formatDateISO } from './time';
 
 const DEFAULT_FROM = 'Százszorszép Kozmetika <ertesito@mail.szazszorszep-kozmetika.hu>';
 const REPLY_TO = 'rekasiko78@gmail.com';
@@ -16,12 +17,15 @@ export interface SendEmailInput {
   subject: string;
   html: string;
   dedupKey?: string;
+  isMarketing?: boolean;
+  marketingOptIn?: boolean;
+  unsubscribeToken?: string | null;
 }
 
 export interface SendEmailResult {
   logged: boolean;
   sentLive: boolean;
-  status: 'sent' | 'sandbox_logged' | 'failed' | 'dedup_skipped';
+  status: 'sent' | 'sandbox_logged' | 'failed' | 'dedup_skipped' | 'opt_out_skipped' | 'monthly_cap_skipped';
   providerId?: string;
 }
 
@@ -30,7 +34,10 @@ function isDummyEmail(email: string): boolean {
   return !lower || !lower.includes('@') || lower.endsWith('.local') || lower.endsWith('.test');
 }
 
-function wrapLuxuryLayout(preheader: string, title: string, bodyHtml: string): string {
+function wrapLuxuryLayout(preheader: string, title: string, bodyHtml: string, unsubscribeUrl?: string): string {
+  const unsubFooter = unsubscribeUrl
+    ? `<p style="margin:8px 0 0;"><a href="${unsubscribeUrl}" style="color:#94a3b8;text-decoration:underline;">Leiratkozás a hűségprogram marketing-értesítőiről</a></p>`
+    : '';
   return `<!DOCTYPE html>
 <html lang="hu">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -55,6 +62,7 @@ function wrapLuxuryLayout(preheader: string, title: string, bodyHtml: string): s
             <td style="background-color:#faf9f6;padding:20px 32px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b;">
               <p style="margin:0 0 6px;"><strong>Százszorszép Kozmetika</strong> • 6782 Mórahalom, Kisvasút u. 9.</p>
               <p style="margin:0;">Telefon: +36 20 391 2199 • <a href="${SALON_URL}" style="color:#a68523;text-decoration:none;">szazszorszep-kozmetika.hu</a></p>
+              ${unsubFooter}
             </td>
           </tr>
         </table>
@@ -66,166 +74,184 @@ function wrapLuxuryLayout(preheader: string, title: string, bodyHtml: string): s
 }
 
 export const EmailTemplates = {
-  // 1. Regisztrációs e-mail
+  // 1. Regisztrációs / üdvözlő email (szolgáltatási)
   loyaltyWelcome(name: string): { subject: string; html: string } {
-    const subject = 'Gratulálunk, Te is Százszorszép lettél! 🌸';
+    const subject = 'Üdvözlünk a Százszorszép Hűségprogramban! 🌸';
     const html = wrapLuxuryLayout(
-      'Üdvözlünk a Százszorszép Klubban!',
-      'Gratulálunk, Te is Százszorszép lettél!',
+      'A törődés, ami visszatér hozzád.',
+      'Üdvözlünk a Százszorszép Hűségprogramban!',
       `
       <p>Kedves <strong>${name}</strong>!</p>
-      <p>Örömmel köszöntünk a <strong>Százszorszép Klub</strong> tagjai között! Mostantól minden jogosult kozmetikai kezelésed után automatikusan hűségpontokat gyűjtesz.</p>
+      <p>Nagyon örülünk, hogy csatlakoztál a <strong>Százszorszép Hűségprogramhoz</strong> — nálunk a törődés valóban visszatér hozzád!</p>
       <div style="background:#faf9f6;border:1px solid #e8dcc0;border-radius:12px;padding:18px;margin:20px 0;">
-        <div style="font-weight:700;color:#8c6d1f;margin-bottom:8px;">A Százszorszép Klub legfontosabb szabályai:</div>
+        <div style="font-weight:700;color:#8c6d1f;margin-bottom:8px;">Így működik a kártyád:</div>
         <ul style="margin:0;padding-left:18px;font-size:14px;color:#475569;">
-          <li><strong>Pontgyűjtés:</strong> <code>(kezelés ára × 50%) / 10</code> (1 pont = 1 Ft).</li>
-          <li><strong>Kizárások:</strong> Dióda lézeres és esztétikai kezelések után nem jár pont, és pont nem váltható be rájuk.</li>
-          <li><strong>Pontbeváltás:</strong> Legalább 10 000 ponttól használható fel kozmetikai kezelésekre (50 000 pont felett max. a listaár 50%-áig).</li>
-          <li><strong>Szintek:</strong> Alap (0–50e Ft), Ezüst (50–150e Ft, +500 pt), Arany (150–300e Ft, +1 000 pt), Platina (300e Ft felett, +2 000 pt).</li>
-          <li><strong>Születésnapi ajándékpont:</strong> Évente egyszer szintedtől függően 500–1 500 extra pont!</li>
-          <li><strong>Érvényesség:</strong> A pontok az adott év december 31-ig érvényesek; 6 hónap szünet után 1 szintet visszalép a tagság.</li>
+          <li><strong>Pontgyűjtés:</strong> Minden <strong>100 Ft</strong> jogosult kozmetikai kezelés után <strong>1 gyűjtőpont</strong> jár.</li>
+          <li><strong>Beváltás:</strong> <strong>1 pont = 5 Ft kedvezmény</strong> (legalább 10 000 Ft-os kezelésnél, max. a kezelés árának 50%-áig).</li>
+          <li><strong>Születésnapi meglepetés:</strong> Születésnapod hónapjában <strong>500 ajándékponttal</strong> (2 500 Ft) kedveskedünk (60 napig érvényes).</li>
+          <li><strong>Érvényesség:</strong> Kezelési pontjaid <strong>24 hónapig</strong> érvényesek (FIFO-elvvel mindig a legrégebbieket használjuk fel először).</li>
+          <li><strong>Szintek:</strong> Alap (0–1 999 pt), Arany (2 000–4 999 pt) és Prémium VIP (5 000+ pt) — a már elért szinted sosem vész el!</li>
         </ul>
       </div>
       <p style="text-align:center;margin-top:24px;">
-        <a href="${SALON_URL}/#loyalty" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Digitális kártyám megnyitása</a>
+        <a href="${SALON_URL}/kartya" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Digitális kártyám megnyitása</a>
       </p>
       `
     );
     return { subject, html };
   },
 
-  // 2. Pont értesítő e-mail
+  // 2. Pontjóváírás értesítő (szolgáltatási)
   loyaltyPointsAdded(
     name: string,
     pointsAdded: number,
     newBalance: number,
     serviceName: string,
     tier: TierKey,
-    remainingToNextHuf: number,
+    expiresAt: string,
+    remainingToNextPoints: number,
     nextTierLabel: string | null
   ): { subject: string; html: string } {
-    const subject = `+${pointsAdded.toLocaleString('hu-HU')} hűségpontot szereztél a Százszorszép Kozmetikában ✨`;
+    const subject = `+${pointsAdded} pont jóváírva a Százszorszép Hűségkártyádon 🌸`;
     const tierInfo = nextTierLabel
-      ? `Még <strong>${remainingToNextHuf.toLocaleString('hu-HU')} Ft</strong> költés választ el a(z) <strong>${nextTierLabel}</strong> elérésétől.`
-      : 'Gratulálunk, elérted a legmagasabb <strong>Platina</strong> szintet!';
+      ? `Még <strong>${remainingToNextPoints.toLocaleString('hu-HU')}</strong> gyűjtőpont választ el a(z) <strong>${nextTierLabel}</strong> fokozattól.`
+      : 'Gratulálunk, elérted a legmagasabb <strong>Prémium Százszorszép – VIP</strong> szintet!';
     const html = wrapLuxuryLayout(
-      `+${pointsAdded} pont jóváírva az egyenlegeden`,
+      `+${pointsAdded} pont (= ${(pointsAdded * 5).toLocaleString('hu-HU')} Ft kedvezmény) jóváírva`,
       'Pontjóváírás értesítő',
       `
       <p>Kedves <strong>${name}</strong>!</p>
-      <p>Köszönjük, hogy ma nálunk jártál! A(z) <strong>${serviceName}</strong> kezelésed után jóváírtuk a hűségpontjaidat.</p>
+      <p>Köszönjük, hogy minket választottál! A(z) <strong>${serviceName}</strong> kezelésed után jóváírtuk a pontjaidat.</p>
       <div style="background:#faf9f6;border:1px solid #d4af37;border-radius:12px;padding:20px;text-align:center;margin:20px 0;">
         <div style="font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:0.1em;">Jóváírt pont</div>
         <div style="font-size:32px;font-weight:800;color:#b89650;margin:4px 0;">+${pointsAdded.toLocaleString('hu-HU')} pont</div>
-        <div style="font-size:15px;color:#0f172a;margin-top:8px;">Aktuális egyenleged: <strong>${newBalance.toLocaleString('hu-HU')} pont</strong> (${newBalance.toLocaleString('hu-HU')} Ft)</div>
-        <div style="font-size:13px;color:#64748b;margin-top:6px;">Szint: <strong>${TIER_SPECS[tier].label}</strong> • ${tierInfo}</div>
+        <div style="font-size:13px;color:#475569;">(${(pointsAdded * 5).toLocaleString('hu-HU')} Ft értékben • Érvényes eddig: ${expiresAt})</div>
+        <div style="font-size:15px;color:#0f172a;margin-top:10px;">Elérhető egyenleged: <strong>${newBalance.toLocaleString('hu-HU')} pont</strong> (${(newBalance * 5).toLocaleString('hu-HU')} Ft)</div>
+        <div style="font-size:13px;color:#64748b;margin-top:6px;">${TIER_SPECS[tier].label} • ${tierInfo}</div>
       </div>
       `
     );
     return { subject, html };
   },
 
-  // 3. Szintlépés értesítő e-mail
-  loyaltyTierUp(
-    name: string,
-    newTier: TierKey,
-    bonusPoints: number,
-    balance: number,
-    remainingToNextHuf: number,
-    nextTierLabel: string | null
-  ): { subject: string; html: string } {
-    const label = TIER_SPECS[newTier].label;
-    const subject = `Gratulálunk, szintet léptél! (${label}) 🎉`;
-    const nextLine = nextTierLabel
-      ? `<p>A következő szintig (<strong>${nextTierLabel}</strong>) még <strong>${remainingToNextHuf.toLocaleString('hu-HU')} Ft</strong> költés hiányzik.</p>`
-      : '<p>Elérted a Százszorszép Klub legfelső, exkluzív Platina fokozatát!</p>';
+  // 3. Közel a szintlépéshez (MARKETING - leiratkozással, max 30 naponta, <= 300 pont)
+  loyaltyNearTier(name: string, missingPoints: number, nextTierLabel: string, unsubscribeUrl?: string): { subject: string; html: string } {
+    const subject = 'Már csak egy kis lépés választ el! 🌸';
     const html = wrapLuxuryLayout(
-      `Új szinted: ${label} (+${bonusPoints} ajándékpont)`,
-      'Gratulálunk, szintet léptél!',
+      `Már csak ${missingPoints} pont a következő szintig`,
+      'Már csak egy kis lépés választ el!',
       `
       <p>Kedves <strong>${name}</strong>!</p>
-      <p>Csodálatos hírünk van: elérted a(z) <strong>${label}</strong> fokozatot a Százszorszép Klubban!</p>
-      <div style="background:#fdfbf7;border:1px solid #d4af37;border-radius:12px;padding:20px;text-align:center;margin:18px 0;">
-        <div style="font-size:14px;color:#8c6d1f;font-weight:700;">SZINTLÉPÉSI AJÁNDÉK</div>
-        <div style="font-size:28px;font-weight:800;color:#0f172a;margin:6px 0;">+${bonusPoints.toLocaleString('hu-HU')} pont</div>
-        <div style="font-size:15px;">Jelenlegi pont egyenleged: <strong>${balance.toLocaleString('hu-HU')} pont</strong></div>
-      </div>
-      ${nextLine}
-      <p>Na, készen állsz a további pontgyűjtésre?</p>
+      <p>Van egy jó hírünk! Már csak <strong>${missingPoints.toLocaleString('hu-HU')} pont</strong> választ el a következő Százszorszép hűségszinttől (<strong>${nextTierLabel}</strong>)!</p>
+      <p>Köszönjük, hogy rendszeresen minket választasz. Nagyon örülünk, hogy a Százszorszép közösségéhez tartozol.</p>
+      <p>Már csak egy kis lépés, és újabb meglepetések várnak rád!</p>
+      <p style="margin-top:18px;">Szeretettel:<br><strong>A Százszorszép Kozmetika csapata</strong></p>
       <p style="text-align:center;margin-top:20px;">
-        <a href="${SALON_URL}/#booking" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 28px;border-radius:999px;text-decoration:none;font-weight:700;">Foglalok időpontot</a>
+        <a href="${SALON_URL}/foglalas" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Időpontot foglalok</a>
       </p>
+      `,
+      unsubscribeUrl
+    );
+    return { subject, html };
+  },
+
+  // 4. Szintlépési gratuláció (8. minta)
+  loyaltyTierUp(name: string, newTier: TierKey): { subject: string; html: string } {
+    const subject = 'Gratulálunk! Új szintre léptél! 🌼';
+    const tierName = newTier === 'premium' ? 'Prémium Százszorszép' : 'Arany Százszorszép';
+    const html = wrapLuxuryLayout(
+      `Mostantól ${tierName} vendégünk vagy!`,
+      'Gratulálunk! Új szintre léptél!',
+      `
+      <p>Kedves <strong>${name}</strong>!</p>
+      <p>Örömmel értesítünk, hogy elérted a következő hűségszintet! Mostantól a(z) <strong>${tierName}</strong> vendégeink közé tartozol.</p>
+      <div style="background:#fdfbf7;border:1px solid #d4af37;border-radius:12px;padding:18px;margin:18px 0;">
+        <strong>Az új szinteddel járó előnyök (örökre megmaradnak):</strong>
+        <ul style="margin:8px 0 0;padding-left:18px;font-size:14px;color:#475569;">
+          ${
+            newTier === 'premium'
+              ? '<li>Évente egy prémium meglepetés</li><li>Elsőbbségi tájékoztatás új kezelésekről és különleges ajánlatokról</li><li>És az összes korábbi Arany és Alap előny</li>'
+              : '<li>Évente egy exkluzív kis ajándék a szalonban</li><li>Kiemelt időpontfoglalási lehetőség</li><li>És az Alapszint összes előnye</li>'
+          }
+        </ul>
+      </div>
+      <p>Köszönjük a bizalmadat és azt, hogy minket választasz!</p>
+      <p>Szeretettel:<br><strong>A Százszorszép Kozmetika csapata</strong></p>
       `
     );
     return { subject, html };
   },
 
-  // 4. Születésnapi értesítő
-  loyaltyBirthday(name: string, tier: TierKey, bonusPoints: number, balance: number): { subject: string; html: string } {
-    const subject = 'Boldog születésnapot! Ajándék pontokkal kedveskedünk 🎂';
+  // 5. Születésnapi email (8. minta: 500 pont = 2 500 Ft, 60 napig érvényes)
+  loyaltyBirthday(name: string, newBalance: number, expiresAt: string): { subject: string; html: string } {
+    const subject = 'Egy kis születésnapi meglepetés tőlünk! ❤️';
     const html = wrapLuxuryLayout(
-      `+${bonusPoints} születésnapi ajándékpont vár rád`,
+      '500 ajándékpont (2 500 Ft kedvezmény) a születésnapodra!',
       'Boldog születésnapot kívánunk!',
       `
       <p>Kedves <strong>${name}</strong>!</p>
-      <p>Születésnapod alkalmából a <strong>${TIER_SPECS[tier].label}</strong> tagságodhoz extra hűségpontokkal ajándékozunk meg!</p>
-      <div style="background:#fdfbf7;border:1px solid #d4af37;border-radius:12px;padding:20px;text-align:center;margin:18px 0;">
-        <div style="font-size:30px;font-weight:800;color:#b89650;">+${bonusPoints.toLocaleString('hu-HU')} ajándékpont</div>
-        <div style="font-size:14px;color:#475569;margin-top:6px;">Új egyenleged: <strong>${balance.toLocaleString('hu-HU')} pont</strong></div>
+      <p>Nagyon boldog születésnapot kívánunk! Szeretnénk egy kis meglepetéssel kedveskedni neked: <strong>500 ajándékponttal</strong> gazdagítottuk a hűségkártyádat, ami <strong>2 500 Ft kedvezményt</strong> ér.</p>
+      <div style="background:#fdfbf7;border:1px solid #d4af37;border-radius:12px;padding:18px;text-align:center;margin:18px 0;">
+        <div style="font-size:28px;font-weight:800;color:#b89650;">+500 ajándékpont (2 500 Ft)</div>
+        <div style="font-size:13px;color:#64748b;margin-top:6px;">Felhasználható eddig: <strong>${expiresAt}</strong> (60 napig, min. 10 000 Ft-os kezelésnél, max. 50%-ig)</div>
+        <div style="font-size:14px;color:#0f172a;margin-top:6px;">Aktuális elérhető egyenleged: <strong>${newBalance.toLocaleString('hu-HU')} pont</strong></div>
       </div>
-      <p style="text-align:center;">
-        <a href="${SALON_URL}/#booking" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Időpontot foglalok</a>
+      <p>Használd fel a következő 60 napban, és ajándékozz magadnak egy kis extra énidőt!</p>
+      <p>Szeretettel:<br><strong>A Százszorszép Kozmetika csapata 🌸</strong></p>
+      <p style="text-align:center;margin-top:18px;">
+        <a href="${SALON_URL}/foglalas" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Időpontot foglalok</a>
       </p>
       `
     );
     return { subject, html };
   },
 
-  // 5. Pontok törlése előtti figyelmeztető (3 lépcső)
-  loyaltyExpiryWarning(name: string, balance: number, daysLeft: number, stepIndex: number): { subject: string; html: string } {
-    const subject = `Már csak ${daysLeft} napod van felhasználni a ${balance.toLocaleString('hu-HU')} hűségpontodat! ⏳`;
+  // 6. Pontbeváltási visszaigazolás (szolgáltatási)
+  loyaltyRedeemConfirmation(
+    name: string,
+    pointsUsed: number,
+    discountHuf: number,
+    newBalance: number,
+    serviceName: string
+  ): { subject: string; html: string } {
+    const subject = `Pontbeváltási visszaigazolás (${discountHuf.toLocaleString('hu-HU')} Ft kedvezmény) ✨`;
     const html = wrapLuxuryLayout(
-      `${balance} pont lejár december 31-én`,
-      `Év végi pontértesítő (${stepIndex}/3)`,
+      `${pointsUsed} pont beváltva (${discountHuf.toLocaleString('hu-HU')} Ft kedvezmény)`,
+      'Sikeres pontbeváltás!',
       `
       <p>Kedves <strong>${name}</strong>!</p>
-      <p>Szeretnénk emlékeztetni, hogy az idei évben gyűjtött pontjaid <strong>december 31-én lejárnak</strong>. Már csak <strong>${daysLeft} napod</strong> maradt beváltani őket!</p>
-      <p>Jelenlegi egyenleged: <strong>${balance.toLocaleString('hu-HU')} pont</strong> (1 pont = 1 Ft). Gyere el egy kényeztető kezelésre, és vásárold le őket!</p>
-      <p style="text-align:center;margin-top:20px;">
-        <a href="${SALON_URL}/#booking" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Időpontot foglalok</a>
-      </p>
+      <p>Köszönjük, hogy ma nálunk jártál! Az alábbiakban látod a pontbeváltásod összegzését:</p>
+      <div style="background:#faf9f6;border:1px solid #d4af37;border-radius:12px;padding:18px;margin:18px 0;">
+        <p style="margin:0 0 6px;"><strong>Kezelés:</strong> ${serviceName}</p>
+        <p style="margin:0 0 6px;"><strong>Felhasznált pontok:</strong> ${pointsUsed.toLocaleString('hu-HU')} pont</p>
+        <p style="margin:0 0 6px;"><strong>Jóváírt kedvezmény:</strong> ${discountHuf.toLocaleString('hu-HU')} Ft</p>
+        <p style="margin:0;"><strong>Új elérhető pontegyenleged:</strong> ${newBalance.toLocaleString('hu-HU')} pont (${(newBalance * 5).toLocaleString('hu-HU')} Ft értékben)</p>
+      </div>
       `
     );
     return { subject, html };
   },
 
-  // 6. Szint visszaesés előtti figyelmeztető (3 hó, 5 hó, 1 hét)
-  loyaltyDowngradeWarning(name: string, tier: TierKey, stage: '3m' | '5m' | '1w'): { subject: string; html: string } {
-    const label = TIER_SPECS[tier].label;
-    let subject = 'Hiányzol nekünk a Százszorszép Kozmetikából! 🌸';
-    let message = 'Már 3 hónapja nem találkoztunk egy szépítő kezelésen. Várunk szeretettel vissza a szalonba!';
-    if (stage === '5m') {
-      subject = 'Rég jártál nálunk – 1 hónap múlva visszalépsz egy szintet ⏳';
-      message = `Már 5 hónapja nem vettél igénybe jogosult kezelést. Ha a következő 1 hónapban nem foglalsz, a(z) <strong>${label}</strong> besorolásod egy szinttel csökken. Segítsünk időpontot találni?`;
-    } else if (stage === '1w') {
-      subject = 'Már csak 1 hét a szinted megőrzéséhez! ⚠️';
-      message = `Már csak <strong>1 heted</strong> maradt egy kozmetikai kezelés igénybevételére, mielőtt a(z) <strong>${label}</strong> szinted egy fokozattal visszalép.`;
-    }
+  // 7. Pontlejárati emlékeztető – 30 nappal a lejárat előtt (8. minta)
+  loyaltyExpiry30d(name: string, expiringPoints: number, expiresAt: string): { subject: string; html: string } {
+    const subject = 'Emlékeztető: pontjaid hamarosan lejárnak 🌸';
     const html = wrapLuxuryLayout(
-      subject,
-      'Szintmegőrzési emlékeztető',
+      `${expiringPoints} pontod ${expiresAt}-án lejár`,
+      'Pontlejárati emlékeztető',
       `
       <p>Kedves <strong>${name}</strong>!</p>
-      <p>${message}</p>
-      <p style="text-align:center;margin-top:20px;">
-        <a href="${SALON_URL}/#booking" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Foglalok időpontot</a>
+      <p>Szeretnénk szólni, hogy <strong>${expiringPoints.toLocaleString('hu-HU')} pontod</strong> (${(expiringPoints * 5).toLocaleString('hu-HU')} Ft kedvezmény értéke) <strong>${expiresAt}</strong>-án lejár.</p>
+      <p>Ha szeretnéd felhasználni őket, még van időd egy kellemes kozmetikai énidőt betervezni!</p>
+      <p>Szeretettel:<br><strong>A Százszorszép Kozmetika csapata</strong></p>
+      <p style="text-align:center;margin-top:18px;">
+        <a href="${SALON_URL}/foglalas" style="display:inline-block;background:#d4af37;color:#ffffff;padding:12px 26px;border-radius:999px;text-decoration:none;font-weight:700;">Időpontot foglalok</a>
       </p>
       `
     );
     return { subject, html };
   },
 
-  // 7-10. Foglalási visszaigazolás és 3 emlékeztető
+  // 8–11. Foglalási visszaigazolás & emlékeztetők (2 hét, 1 hét, aznap)
   bookingEmail(
     kind: 'confirmation' | '2w' | '1w' | 'day',
     params: {
@@ -288,14 +314,31 @@ export const EmailTemplates = {
 };
 
 export async function dispatchEmail(db: D1Database, env: Env, input: SendEmailInput): Promise<SendEmailResult> {
-  // 1. Idempotencia / duplikáció ellenőrzés
+  // 1. Duplikáció ellenőrzés
   if (input.dedupKey) {
-    const existing = await db
-      .prepare('SELECT id FROM email_logs WHERE dedup_key = ?')
-      .bind(input.dedupKey)
-      .first();
+    const existing = await db.prepare('SELECT id FROM email_logs WHERE dedup_key = ?').bind(input.dedupKey).first();
     if (existing) {
       return { logged: false, sentLive: false, status: 'dedup_skipped' };
+    }
+  }
+
+  const now = await getCurrentDate(db, env);
+  const currentMonth = formatDateISO(now).slice(0, 7); // 'YYYY-MM'
+  const isMkt = Boolean(input.isMarketing);
+
+  // 2. Marketing hozzájárulás & Havi max 2 marketing email limit ellenőrzése
+  if (isMkt) {
+    if (!input.marketingOptIn) {
+      return { logged: false, sentLive: false, status: 'opt_out_skipped' };
+    }
+    if (input.userId) {
+      const mktCount = await db
+        .prepare('SELECT COUNT(*) as cnt FROM email_logs WHERE user_id = ? AND is_marketing = 1 AND sent_month = ?')
+        .bind(input.userId, currentMonth)
+        .first<{ cnt: number }>();
+      if (mktCount && mktCount.cnt >= RULES.maxMarketingEmailsPerMonth) {
+        return { logged: false, sentLive: false, status: 'monthly_cap_skipped' };
+      }
     }
   }
 
@@ -344,8 +387,8 @@ export async function dispatchEmail(db: D1Database, env: Env, input: SendEmailIn
 
   await db
     .prepare(
-      `INSERT INTO email_logs (recipient_email, user_id, booking_id, email_type, subject, html_body, status, provider_id, dedup_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO email_logs (recipient_email, user_id, booking_id, email_type, subject, html_body, status, is_marketing, sent_month, provider_id, dedup_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       recipient,
@@ -355,6 +398,8 @@ export async function dispatchEmail(db: D1Database, env: Env, input: SendEmailIn
       input.subject,
       input.html,
       status,
+      isMkt ? 1 : 0,
+      currentMonth,
       providerId || null,
       input.dedupKey || null
     )

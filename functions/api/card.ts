@@ -1,8 +1,10 @@
 // functions/api/card.ts
-// Vendég Hűségkártya 2.0 adatainak és ponttörténetének lekérése
+// Vendég Hűségkártya adatok, FIFO pont-tételek (lejárati dátumokkal) és ponttörténet lekérése
 
 import { getClientSession, jsonResponse } from '../lib/auth';
 import { getNextTierInfo, TIER_SPECS } from '../lib/loyaltyRules';
+import { reconcileUserBalance } from '../lib/loyaltyService';
+import { formatDateISO, getCurrentDate } from '../lib/time';
 import type { Env, TierKey } from '../lib/types';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -45,27 +47,33 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     }
 
     const user = await env.DB.prepare(query).bind(...params).first<any>();
-
     if (!user) {
       return jsonResponse({ error: 'A hűségkártya nem található' }, 404);
     }
 
-    const tierKey = ((user.tier as TierKey) || 'alap') in TIER_SPECS ? (user.tier as TierKey) : 'alap';
-    const totalSpent = Number(user.total_spent || 0);
-    const { nextTier, remainingHuf } = getNextTierInfo(tierKey, totalSpent);
+    const now = await getCurrentDate(env.DB, env);
+    const todayIso = formatDateISO(now);
+    const activeBalance = await reconcileUserBalance(env.DB, user.id, todayIso);
 
-    let history: any[] = [];
-    try {
-      const logRows = await env.DB.prepare(
+    const tierKey = ((user.tier as TierKey) || 'alap') in TIER_SPECS ? (user.tier as TierKey) : 'alap';
+    const lifetimePts = Number(user.lifetime_earned_points || 0);
+    const { nextTier, remainingPoints } = getNextTierInfo(tierKey, lifetimePts);
+
+    const [logRows, lotRows] = await Promise.all([
+      env.DB.prepare(
         `SELECT id, admin_name, action, points_delta, spent_delta, previous_points, new_points, previous_tier, new_tier, service_name, note, created_at
          FROM points_log WHERE user_id = ? ORDER BY id DESC LIMIT 30`
       )
         .bind(user.id)
-        .all();
-      history = logRows.results || [];
-    } catch {
-      history = [];
-    }
+        .all(),
+      env.DB.prepare(
+        `SELECT id, source_type, initial_points, remaining_points, earned_at, expires_at, service_name
+         FROM point_lots WHERE user_id = ? AND remaining_points > 0 AND expires_at >= ?
+         ORDER BY expires_at ASC, id ASC`
+      )
+        .bind(user.id, todayIso)
+        .all(),
+    ]);
 
     const { pin: _p, pin_hash: _ph, ...safeUser } = user;
 
@@ -74,15 +82,18 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         success: true,
         user: {
           ...safeUser,
-          points_balance: Number(user.points_balance || 0),
-          total_spent: totalSpent,
+          points_balance: activeBalance,
+          total_spent: Number(user.total_spent || 0),
+          lifetime_earned_points: lifetimePts,
+          marketing_opt_in: Number(user.marketing_opt_in || 0) === 1,
           tier: tierKey,
           tier_label: TIER_SPECS[tierKey].label,
           next_tier: nextTier ? nextTier.key : null,
           next_tier_label: nextTier ? nextTier.label : null,
-          remaining_to_next_huf: remainingHuf,
+          remaining_to_next_points: remainingPoints,
         },
-        history,
+        lots: lotRows.results || [],
+        history: logRows.results || [],
       },
       200,
       { 'Cache-Control': 'no-store' }

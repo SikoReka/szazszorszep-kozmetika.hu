@@ -34,7 +34,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     await devCall(request, { action: 'cleanup_prefix', prefix: PREFIX });
   });
 
-  test('1. Hűségkártya 2.0 UI Regisztráció, Üdvözlő E-mail, Pontgyűjtés & Lézer tiltás', async ({ page, request }) => {
+  test('1. Hűségprogram UI Regisztráció, Üdvözlő E-mail, 100 Ft=1 pt, Lézer tiltás, Közel a szinthez & Arany szintlépés', async ({ page, request }) => {
     const email = `${PREFIX}anna@example.com`;
     const phone = '+36301119901';
 
@@ -44,10 +44,11 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     await page.locator('#client-name').fill(`${PREFIX}Anna`);
     await page.locator('#client-phone').fill(phone);
     await page.locator('#client-email').fill(email);
-    await page.locator('#client-birthdate').fill('1994-06-15');
+    await page.locator('#client-birthdate').fill('1994-09-15');
     await page.locator('#client-pin').fill('4321');
-    await page.locator('.terms-checkbox-label input[type="checkbox"]').check();
-    await page.getByRole('button', { name: 'Csatlakozom a Klubhoz' }).click();
+    await page.locator('.consent-stack input[type="checkbox"]').first().check();
+    await page.getByTestId('marketing-opt-in-checkbox').check();
+    await page.getByRole('button', { name: 'Csatlakozom a Hűségprogramhoz' }).click();
 
     await expect(page.getByTestId('card-points-balance')).toContainText('0 pont');
 
@@ -61,18 +62,17 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     });
     expect(loginRes.ok()).toBeTruthy();
 
-    // Keressük ki a felhasználót
     const lookupRes = await request.get(`/api/admin/points?q=${encodeURIComponent(phone)}`);
     const lookupData = await lookupRes.json();
     const userId = lookupData.user.id;
 
-    // 17 500 Ft Mesotica (jogosult -> 875 pont)
+    // 17 590 Ft Mesotica (jogosult -> 175 pont, maradék 90 Ft NEM kerekedik felfelé!)
     const earnOk = await request.post('/api/admin/points', {
-      data: { action: 'earn', userId, serviceId: 'mesotica-hyaluron', paidAmount: 17500 },
+      data: { action: 'earn', userId, serviceId: 'mesotica-hyaluron', paidAmount: 17590 },
     });
     const earnOkData = await earnOk.json();
-    expect(earnOkData.pointsEarned).toBe(875);
-    expect(earnOkData.newBalance).toBe(875);
+    expect(earnOkData.pointsEarned).toBe(175);
+    expect(earnOkData.newBalance).toBe(175);
 
     // Dióda lézer (nem jogosult -> 0 pont!)
     const earnLaser = await request.post('/api/admin/points', {
@@ -80,24 +80,33 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     });
     const earnLaserData = await earnLaser.json();
     expect(earnLaserData.pointsEarned).toBe(0);
-    expect(earnLaserData.newBalance).toBe(875);
+    expect(earnLaserData.newBalance).toBe(175);
 
-    // 40 000 Ft további kezelés -> összköltés 57 500 Ft -> Ezüst szint (+500 szintlépési bónusz!)
+    // 160 000 Ft kezelés -> 1600 pt -> össz 1775 pt -> <= 300 pt-ra az Arany szinttől -> marketing emlékeztető!
+    const earnNear = await request.post('/api/admin/points', {
+      data: { action: 'earn', userId, serviceId: 'szazszorszep-ritual', paidAmount: 160000 },
+    });
+    const earnNearData = await earnNear.json();
+    expect(earnNearData.pointsEarned).toBe(1600);
+    expect(earnNearData.newTier).toBe('alap');
+
+    const nearEmails = await devCall(request, { action: 'inspect_emails', userId });
+    expect(nearEmails.emails.some((e: any) => e.email_type === 'loyalty_near_tier')).toBeTruthy();
+
+    // További 30 000 Ft kezelés -> 300 pt -> össz 2075 gyűjtőpont -> Arany szint (2 000+ pt)!
     const earnTier = await request.post('/api/admin/points', {
-      data: { action: 'earn', userId, serviceId: 'szazszorszep-ritual', paidAmount: 40000 },
+      data: { action: 'earn', userId, serviceId: 'szazszorszep-ritual', paidAmount: 30000 },
     });
     const earnTierData = await earnTier.json();
     expect(earnTierData.oldTier).toBe('alap');
-    expect(earnTierData.newTier).toBe('ezust');
-    expect(earnTierData.levelUpBonus).toBe(500);
-    // 875 + 2000 + 500 = 3375 pont
-    expect(earnTierData.newBalance).toBe(3375);
+    expect(earnTierData.newTier).toBe('arany');
+    expect(earnTierData.newBalance).toBe(2075);
 
     const tierEmails = await devCall(request, { action: 'inspect_emails', userId });
     expect(tierEmails.emails.some((e: any) => e.email_type === 'loyalty_tier_up')).toBeTruthy();
   });
 
-  test('2. Pontbeváltási szabályok (10e min, 50e 50%-os plafon, lézer tiltás) & Sztornó', async ({ request }) => {
+  test('2. Pontbeváltás (10e min kezelés, 50% plafon, FIFO, lézer tiltás), Részben ponttal fizetés & Admin korrekció', async ({ request }) => {
     const email = `${PREFIX}bevalto@example.com`;
     const reg = await request.post('/api/auth/client', {
       data: {
@@ -108,6 +117,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
         birthDate: '1990-02-10',
         pin: '1234',
         termsAccepted: true,
+        marketingOptIn: false,
       },
     });
     const regData = await reg.json();
@@ -115,33 +125,95 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
 
     await request.post('/api/auth/staff', { data: { staffId: 'reka', pin: '2026' } });
 
-    // < 10 000 pont -> tiltott beváltás
-    await devCall(request, { action: 'set_user_state', userId, pointsBalance: 9000 });
-    const tooLow = await request.post('/api/admin/points', {
-      data: { action: 'redeem', userId, serviceId: 'mesotica-hyaluron', pointsToRedeem: 5000 },
+    // Két tétel hozzáadása FIFO teszthez:
+    // 1) Szülinapi 500 pt (lejár: 2026-07-31)
+    // 2) Kezelési 1500 pt (lejár: 2028-05-01)
+    await devCall(request, {
+      action: 'add_lot',
+      userId,
+      sourceType: 'BIRTHDAY',
+      points: 500,
+      earnedAt: '2026-06-01',
+      expiresAt: '2026-07-31',
+      serviceName: 'Születésnapi ajándékpont',
     });
-    expect(tooLow.status()).toBe(400);
+    await devCall(request, {
+      action: 'add_lot',
+      userId,
+      sourceType: 'TREATMENT',
+      points: 1500,
+      earnedAt: '2026-05-01',
+      expiresAt: '2028-05-01',
+      serviceName: 'Korábbi kezelés',
+    });
+    await devCall(request, { action: 'set_user_state', userId, lifetimeEarnedPoints: 2000, tier: 'arany' });
 
-    // > 50 000 egyenleg -> max a listaár 50%-a (17 500 Ft 50%-a = 8 750 Ft) váltható be
-    await devCall(request, { action: 'set_user_state', userId, pointsBalance: 55000 });
+    // 10 000 Ft alatti kezelésre (Bajusz gyanta 2 000 Ft) NEM váltható be pont!
+    const belowMin = await request.post('/api/admin/points', {
+      data: { action: 'redeem', userId, serviceId: 'bajusz-gyanta', pointsToRedeem: 100 },
+    });
+    expect(belowMin.status()).toBe(400);
+
+    // 17 500 Ft Mesotica kezelésre max 50% (8 750 Ft = 1 750 pt) váltható be -> 1 800 pt tiltott!
     const overHalf = await request.post('/api/admin/points', {
-      data: { action: 'redeem', userId, serviceId: 'mesotica-hyaluron', pointsToRedeem: 10000 },
+      data: { action: 'redeem', userId, serviceId: 'mesotica-hyaluron', pointsToRedeem: 1800 },
     });
     expect(overHalf.status()).toBe(400);
 
-    // 8 000 pont beváltása 17 500 Ft-os kezelésre -> OK
+    // 800 pont beváltása (= 4 000 Ft kedvezmény) 17 500 Ft-os kezelésre -> FIFO-val először az 500-as szülinapi fogy el!
     const validHalf = await request.post('/api/admin/points', {
-      data: { action: 'redeem', userId, serviceId: 'mesotica-hyaluron', pointsToRedeem: 8000 },
+      data: { action: 'redeem', userId, serviceId: 'mesotica-hyaluron', pointsToRedeem: 800 },
     });
     expect(validHalf.ok()).toBeTruthy();
     const validData = await validHalf.json();
-    expect(validData.newBalance).toBe(47000);
+    expect(validData.discountHuf).toBe(4000);
+    expect(validData.newBalance).toBe(1200);
+    expect(validData.user.tier).toBe('arany'); // Beváltás után SEM esik vissza a szint!
 
-    // Dióda lézerre beváltás még 47 000 ponttal is tiltott!
+    const cardAfterRedeem = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
+    expect(cardAfterRedeem.lots).toHaveLength(1);
+    expect(cardAfterRedeem.lots[0].source_type).toBe('TREATMENT');
+    expect(cardAfterRedeem.lots[0].remaining_points).toBe(1200);
+
+    // Dióda lézerre beváltás továbbra is tiltott!
     const laserRedeem = await request.post('/api/admin/points', {
-      data: { action: 'redeem', userId, serviceId: 'dioda-honalj', pointsToRedeem: 5000 },
+      data: { action: 'redeem', userId, serviceId: 'dioda-honalj', pointsToRedeem: 200 },
     });
     expect(laserRedeem.status()).toBe(400);
+
+    // Részben ponttal fizetett foglalás teljesítése: 19 900 Ft Százszorszép Rituálé - 1000 pt (5 000 Ft kedv.) -> csak 14 900 Ft után jár pont (149 pt)!
+    const bkRes = await request.post('/api/booking/create', {
+      data: {
+        staffId: 'reka',
+        serviceIds: ['szazszorszep-ritual'],
+        bookingDate: '2026-06-05',
+        startTime: '10:00',
+        guestName: `${PREFIX}Bogi`,
+        guestPhone: '+36301119902',
+        guestEmail: email,
+        termsAccepted: true,
+      },
+    });
+    const bkId = (await bkRes.json()).booking.id;
+    const compRes = await request.post('/api/admin/bookings', {
+      data: { action: 'complete', bookingId: bkId, redeemPoints: 1000 },
+    });
+    expect(compRes.ok()).toBeTruthy();
+    const compData = await compRes.json();
+    expect(compData.pointsRedeemed).toBe(1000);
+    expect(compData.pointsAwarded).toBe(149);
+
+    // Kézi admin korrekció indoklás nélkül -> 400; indoklással -> OK
+    const adjFail = await request.post('/api/admin/points', {
+      data: { action: 'adjust', userId, delta: 50, note: '' },
+    });
+    expect(adjFail.status()).toBe(400);
+
+    const adjOk = await request.post('/api/admin/points', {
+      data: { action: 'adjust', userId, delta: 50, note: 'VIP kompenzáció' },
+    });
+    expect(adjOk.ok()).toBeTruthy();
+    expect((await adjOk.json()).user.points_balance).toBe(399);
   });
 
   test('3. Online Foglaló UI Flow + Ütközés (EMS vs Masszázs) + Ünnepnap + 60 napos korlát', async ({ page, request }) => {
@@ -199,7 +271,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     expect(holData.dayStatus).toBe('holiday');
   });
 
-  test('4. Időutazásos Cron Teszt: Foglalási emlékeztetők (2h, 1h, aznap), Szülinap, Visszaesés, Dec 31 lejárat', async ({ request }) => {
+  test('4. Időutazásos Cron Teszt: Foglalási emlékeztetők, Szülinapi +500 pt (60 nap), 30 napos lejárat, Visszasorolás nélkül & Leiratkozás', async ({ request }) => {
     const email = `${PREFIX}cron@example.com`;
     const reg = await request.post('/api/auth/client', {
       data: {
@@ -207,22 +279,32 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
         name: `${PREFIX}Dóra`,
         phone: '+36301119904',
         email,
-        birthDate: '1992-06-10',
+        birthDate: '1992-07-10',
         pin: '5555',
         termsAccepted: true,
+        marketingOptIn: true,
       },
     });
-    const userId = (await reg.json()).user.id;
+    const regJson = await reg.json();
+    const userId = regJson.user.id;
+    const unsubToken = regJson.user.unsubscribe_token;
 
-    // Ezüst szint + 1000 pont + utolsó jogosult látogatás 2026-06-01
+    // Prémium VIP szint (5 000+ gyűjtőpont) + 600 elérhető pont (lejár: 2026-08-05)
+    await devCall(request, {
+      action: 'add_lot',
+      userId,
+      sourceType: 'TREATMENT',
+      points: 600,
+      earnedAt: '2024-08-05',
+      expiresAt: '2026-08-05',
+      serviceName: 'Korábbi rituálé',
+    });
     await devCall(request, {
       action: 'set_user_state',
       userId,
-      pointsBalance: 1000,
-      totalSpent: 60000,
-      tier: 'ezust',
-      lastEligibleVisitAt: '2026-06-01',
-      updatedAt: '2026-06-01',
+      lifetimeEarnedPoints: 5000,
+      totalSpent: 500000,
+      tier: 'premium',
     });
 
     // Foglalás 2026-06-22-re (21 nappal később)
@@ -244,11 +326,6 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     await devCall(request, { action: 'set_time', isoDate: '2026-06-08T08:00:00Z' });
     await runCron(request);
 
-    // T = 2026-06-10 (Születésnap!) -> Ezüst szülinapi +750 pont
-    await devCall(request, { action: 'set_time', isoDate: '2026-06-10T08:00:00Z' });
-    const bdayCron = await runCron(request);
-    expect(bdayCron.summary.birthdaysCredited).toBeGreaterThanOrEqual(1);
-
     // T = 2026-06-15 (1 héttel foglalás előtt)
     await devCall(request, { action: 'set_time', isoDate: '2026-06-15T08:00:00Z' });
     await runCron(request);
@@ -264,29 +341,37 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     expect(types).toContain('booking_reminder_1w');
     expect(types).toContain('booking_reminder_day');
 
-    // Inaktivitás teszt (2026-09-05 = 96 nap -> 3m; 2026-11-05 = 157 nap -> 5m; 2026-11-24 = 176 nap -> 1w; 2026-12-01 = 183 nap -> downgrade alap-ra!)
-    await devCall(request, { action: 'set_time', isoDate: '2026-09-05T08:00:00Z' });
-    await runCron(request);
-    await devCall(request, { action: 'set_time', isoDate: '2026-11-05T08:00:00Z' });
-    await runCron(request);
-    await devCall(request, { action: 'set_time', isoDate: '2026-11-24T08:00:00Z' });
-    await runCron(request);
-    await devCall(request, { action: 'set_time', isoDate: '2026-12-01T08:00:00Z' });
-    await runCron(request);
+    // T = 2026-07-01 (Születésnap hónapja - Július!) -> +500 szülinapi pont (60 nap érvényesség: 2026-08-30), nem növeli a szintlépő gyűjtőpontot!
+    await devCall(request, { action: 'set_time', isoDate: '2026-07-01T08:00:00Z' });
+    const bdayCron = await runCron(request);
+    expect(bdayCron.summary.birthdaysCredited).toBeGreaterThanOrEqual(1);
 
-    const afterDowngrade = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
-    expect(afterDowngrade.user.tier).toBe('alap');
+    const afterBday = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
+    expect(afterBday.user.points_balance).toBe(1100);
+    expect(afterBday.user.lifetime_earned_points).toBe(5000);
+    expect(afterBday.lots.some((l: any) => l.source_type === 'BIRTHDAY' && l.expires_at === '2026-08-30')).toBeTruthy();
 
-    // Év végi lejárati figyelmeztető (2026-12-28) + Január 2 nullázás
-    await devCall(request, { action: 'set_time', isoDate: '2026-12-28T08:00:00Z' });
+    // T = 2026-07-10 -> 30 nappal a 2026-08-05 lejárat előtt emlékeztető e-mail!
+    await devCall(request, { action: 'set_time', isoDate: '2026-07-10T08:00:00Z' });
     await runCron(request);
     const expiryWarn = await devCall(request, { action: 'inspect_emails', userId });
-    expect(expiryWarn.emails.some((e: any) => e.email_type.startsWith('loyalty_expiry_'))).toBeTruthy();
+    expect(expiryWarn.emails.some((e: any) => e.email_type === 'loyalty_birthday')).toBeTruthy();
+    expect(expiryWarn.emails.some((e: any) => e.email_type === 'loyalty_expiry_30d')).toBeTruthy();
 
-    await devCall(request, { action: 'set_time', isoDate: '2027-01-02T08:00:00Z' });
+    // T = 2026-09-05 -> Minden tétel lejárt -> 0 pont, DE a Prémium VIP szint VÁLTOZATLAN MARAD!
+    await devCall(request, { action: 'set_time', isoDate: '2026-09-05T08:00:00Z' });
     await runCron(request);
     const afterExpire = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
     expect(afterExpire.user.points_balance).toBe(0);
+    expect(afterExpire.user.tier).toBe('premium');
+
+    // GDPR egykattintásos leiratkozás marketing értesítőkről
+    if (unsubToken) {
+      const unsubRes = await request.get(`/api/auth/unsubscribe?token=${encodeURIComponent(unsubToken)}`);
+      expect(unsubRes.ok()).toBeTruthy();
+      const afterUnsub = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
+      expect(afterUnsub.user.marketing_opt_in).toBeFalsy();
+    }
   });
 
   test('5. Multi-Role RBAC: Csilla nem fér hozzá Réka adataihoz és az Admin beállításokhoz', async ({ request }) => {
@@ -395,7 +480,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     const bkCreate = await request.post('/api/booking/create', {
       data: {
         staffId: 'reka',
-        serviceIds: ['mesotica-hyaluron'], // 17 500 Ft -> 875 pont
+        serviceIds: ['mesotica-hyaluron'], // 17 500 Ft -> 175 pont
         bookingDate: '2026-06-04',
         startTime: '12:00',
         guestName: `${PREFIX}Eszter`,
@@ -410,10 +495,10 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
       data: { action: 'complete', bookingId },
     });
     const completeData = await completeRes.json();
-    expect(completeData.pointsAwarded).toBe(875);
+    expect(completeData.pointsAwarded).toBe(175);
 
     const ptsAfterComplete = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
-    expect(ptsAfterComplete.user.points_balance).toBe(875);
+    expect(ptsAfterComplete.user.points_balance).toBe(175);
 
     // Sztornó teszt az utolsó EARN log bejegyzésre
     const earnLog = ptsAfterComplete.history.find((h: any) => h.action === 'EARN');

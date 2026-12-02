@@ -1,5 +1,5 @@
 // functions/lib/dbSetup.ts
-// Idempotens D1 séma inicializáló, migráció és alapadat (seed) feltöltő
+// Idempotens D1 séma inicializáló, FIFO pont-tétel migráció és alapadat feltöltő
 
 import { hashPin } from './crypto';
 import { addDaysISO, formatDateISO, getDayOfWeekFromISO } from './time';
@@ -53,7 +53,10 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
       rewards_redeemed INTEGER DEFAULT 0,
       points_balance INTEGER DEFAULT 0,
       total_spent INTEGER DEFAULT 0,
+      lifetime_earned_points INTEGER DEFAULT 0,
       tier TEXT DEFAULT 'alap',
+      marketing_opt_in INTEGER DEFAULT 0,
+      unsubscribe_token TEXT,
       last_eligible_visit_at DATETIME,
       tier_downgraded_at DATETIME,
       birthday_bonus_year INTEGER,
@@ -61,6 +64,20 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
       qr_token TEXT NOT NULL UNIQUE,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS point_lots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      initial_points INTEGER NOT NULL,
+      remaining_points INTEGER NOT NULL,
+      earned_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      service_id TEXT,
+      service_name TEXT,
+      booking_id TEXT,
+      expiry_notified_at TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE TABLE IF NOT EXISTS stamps_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -178,6 +195,8 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
       subject TEXT NOT NULL,
       html_body TEXT,
       status TEXT NOT NULL,
+      is_marketing INTEGER DEFAULT 0,
+      sent_month TEXT,
       provider_id TEXT,
       dedup_key TEXT UNIQUE,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -194,7 +213,6 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
   }
   logs.push('Core tables verified/created');
 
-  // Legacy users tábla biztonságos oszlop-migrációja
   const alterColumns = [
     'ALTER TABLE users ADD COLUMN phone TEXT',
     'ALTER TABLE users ADD COLUMN pin TEXT',
@@ -202,11 +220,16 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
     'ALTER TABLE users ADD COLUMN birth_date TEXT',
     'ALTER TABLE users ADD COLUMN points_balance INTEGER DEFAULT 0',
     'ALTER TABLE users ADD COLUMN total_spent INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN lifetime_earned_points INTEGER DEFAULT 0',
     "ALTER TABLE users ADD COLUMN tier TEXT DEFAULT 'alap'",
+    'ALTER TABLE users ADD COLUMN marketing_opt_in INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN unsubscribe_token TEXT',
     'ALTER TABLE users ADD COLUMN last_eligible_visit_at DATETIME',
     'ALTER TABLE users ADD COLUMN tier_downgraded_at DATETIME',
     'ALTER TABLE users ADD COLUMN birthday_bonus_year INTEGER',
     'ALTER TABLE users ADD COLUMN terms_accepted_at DATETIME',
+    'ALTER TABLE email_logs ADD COLUMN is_marketing INTEGER DEFAULT 0',
+    'ALTER TABLE email_logs ADD COLUMN sent_month TEXT',
   ];
 
   for (const alt of alterColumns) {
@@ -216,23 +239,32 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
       // már létezik az oszlop
     }
   }
-  logs.push('User column migrations applied');
 
-  // Indexek
+  // Migrációs átfedés: régi 'ezust'/'platina' értékek tisztítása ha maradtak
+  try {
+    await db.prepare("UPDATE users SET tier = 'arany' WHERE tier = 'ezust'").run();
+    await db.prepare("UPDATE users SET tier = 'premium' WHERE tier = 'platina'").run();
+  } catch {
+    // ignore
+  }
+  logs.push('User & email_logs column migrations applied');
+
   const indexes = [
     'CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone)',
     'CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)',
     'CREATE INDEX IF NOT EXISTS idx_users_qr_token ON users(qr_token)',
+    'CREATE INDEX IF NOT EXISTS idx_users_unsub_token ON users(unsubscribe_token)',
+    'CREATE INDEX IF NOT EXISTS idx_point_lots_fifo ON point_lots(user_id, expires_at, id)',
     'CREATE INDEX IF NOT EXISTS idx_points_log_user ON points_log(user_id)',
     'CREATE INDEX IF NOT EXISTS idx_bookings_date ON bookings(booking_date, staff_id)',
     'CREATE INDEX IF NOT EXISTS idx_bookings_user ON bookings(user_id)',
     'CREATE INDEX IF NOT EXISTS idx_calendar_overrides_date ON calendar_overrides(override_date)',
+    'CREATE INDEX IF NOT EXISTS idx_email_logs_marketing ON email_logs(user_id, is_marketing, sent_month)',
   ];
   for (const idx of indexes) {
     await db.prepare(idx).run();
   }
 
-  // Alap Staff feltöltése ha üres
   const existingStaff = await db.prepare('SELECT COUNT(*) as cnt FROM staff').first<{ cnt: number }>();
   if (!existingStaff || existingStaff.cnt === 0) {
     const rekaHash = await hashPin('2026', 'staff_reka');
@@ -251,11 +283,9 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
     logs.push('Seeded default staff (Réka, Csilla, Vivi)');
   }
 
-  // Alap Szolgáltatások feltöltése ha üres
   const existingServices = await db.prepare('SELECT COUNT(*) as cnt FROM services').first<{ cnt: number }>();
   if (!existingServices || existingServices.cnt === 0) {
     const seedServices = [
-      // Kozmetika (pontozott, napi)
       ['bajusz-gyanta', 'Bajusz gyanta', 'gyanta', 15, 2000, 1, 1, null, 'regular', 'Gyors és kíméletes szőrtelenítés az ajak feletti területen.', 1],
       ['alap-smink', 'Alap smink', 'smink', 45, 5000, 1, 1, null, 'regular', 'Természetes, tartós nappali smink minőségi termékekkel.', 2],
       ['mesotica-hyaluron', 'Mesotica Hyaluron 3D kezelés', 'arckezeles', 60, 17500, 1, 1, null, 'regular', 'Mélyhidratáló peptid- és hialuron terápia a feszes bőrért.', 3],
@@ -263,13 +293,10 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
       ['thesera-lifting', 'Thesera Fájdalommentes Arclifting', 'arckezeles', 75, 28000, 1, 1, null, 'regular', 'Felszívódó kollagénszálas arcfeszesítő kezelés.', 5],
       ['szempilla-lifting', 'Szempilla Lifting & Tartós Festés', 'szem', 60, 9500, 1, 1, null, 'regular', 'Természetes pillák ívelése és tartós festése.', 6],
       ['szemoldok-laminalas', 'Szemöldök Laminálás & Formázás', 'szem', 45, 8500, 1, 1, null, 'regular', 'Dús, rendezett és tartós szemöldökforma.', 7],
-      // Ütköző csoport ('ems_massage'): EMS és Masszázs nem futhat egyszerre!
       ['arcmasszazs', 'Kényeztető Arc- és Dekoltázsmasszázs', 'masszazs', 45, 12000, 1, 1, 'ems_massage', 'regular', 'Mélyen relaxáló masszázs — a nyugalom szigete (EMS kezeléssel nem ütközhet).', 8],
       ['ems-alakformalas', 'EMS Alakformáló Kezelés', 'test_ems', 45, 15000, 1, 1, 'ems_massage', 'regular', 'Elektromos izomstimulációs alakformálás (masszázzsal nem egyeztethető egy időbe).', 9],
-      // Dióda lézer (Réka - NINCS pontgyűjtés/beváltás, csak kijelölt vasárnapokon!)
       ['dioda-honalj', 'Elysion Pro Dióda Lézer – Hónalj', 'lezer', 20, 12000, 0, 0, null, 'specific_dates', 'Dióda lézeres szőrtelenítés előre meghirdetett vasárnapokon. (Pontjóváírás/beváltás nélkül)', 10],
       ['dioda-teljes-lab', 'Elysion Pro Dióda Lézer – Teljes láb', 'lezer', 60, 35000, 0, 0, null, 'specific_dates', 'Teljes láb dióda lézeres szőrtelenítés kijelölt vasárnapokon. (Pontjóváírás/beváltás nélkül)', 11],
-      // Esztétika (Csilla - NINCS pontgyűjtés/beváltás, csak kijelölt szombatokon!)
       ['esztetika-konzultacio', 'Esztétikai Kezelés & Bőrbooster', 'esztetika', 45, 35000, 0, 0, null, 'specific_dates', 'Esztétikai kezelés előre meghirdetett szombatokon Csillánál. (Pontjóváírás/beváltás nélkül)', 12],
       ['esztetika-hialuron', 'Orvos-Esztétikai Feltöltés', 'esztetika', 60, 55000, 0, 0, null, 'specific_dates', 'Prémium hialuronsavas feltöltés előre meghirdetett esztétika szombatokon. (Pontjóváírás/beváltás nélkül)', 13],
     ];
@@ -284,9 +311,7 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
         .run();
     }
 
-    // Staff -> Service összerendelés
     const pairings: Array<[string, string]> = [
-      // Réka
       ['reka', 'bajusz-gyanta'],
       ['reka', 'alap-smink'],
       ['reka', 'mesotica-hyaluron'],
@@ -298,14 +323,12 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
       ['reka', 'ems-alakformalas'],
       ['reka', 'dioda-honalj'],
       ['reka', 'dioda-teljes-lab'],
-      // Vivi
       ['vivi', 'bajusz-gyanta'],
       ['vivi', 'alap-smink'],
       ['vivi', 'szazszorszep-ritual'],
       ['vivi', 'szempilla-lifting'],
       ['vivi', 'szemoldok-laminalas'],
       ['vivi', 'arcmasszazs'],
-      // Csilla
       ['csilla', 'esztetika-konzultacio'],
       ['csilla', 'esztetika-hialuron'],
     ];
@@ -314,7 +337,6 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
       await db.prepare('INSERT OR IGNORE INTO staff_services (staff_id, service_id) VALUES (?, ?)').bind(staffId, serviceId).run();
     }
 
-    // Heti alap munkarend (Hétfő-Péntek Réka & Vivi: 09:00-17:00; Csilla csak kiemelt szombatokon dolgozik alapból)
     for (const staffId of ['reka', 'vivi']) {
       for (let dow = 1; dow <= 5; dow++) {
         await db
@@ -326,7 +348,6 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
     logs.push('Seeded default services, staff assignments & weekly schedules');
   }
 
-  // Ünnepnapok & Kiemelt lézer/esztétika napok feltöltése ha még nincs override
   const existingOverrides = await db.prepare('SELECT COUNT(*) as cnt FROM calendar_overrides').first<{ cnt: number }>();
   if (!existingOverrides || existingOverrides.cnt === 0) {
     for (const hol of HUNGARIAN_HOLIDAYS) {
@@ -339,7 +360,6 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
         .run();
     }
 
-    // Következő 60 napban vegyünk fel 2 Dióda lézer vasárnapot Rékának és 2 Esztétika szombatot Csillának
     const refDate = baseDate || new Date();
     const todayIso = formatDateISO(refDate);
     let laserAdded = 0;

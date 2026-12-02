@@ -177,7 +177,7 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
     () =>
       selectedServices
         .filter((s) => s.points_eligible === 1)
-        .reduce((acc, s) => acc + Math.floor((s.price * 0.5) / 10), 0),
+        .reduce((acc, s) => acc + Math.floor(s.price / LOYALTY_CONFIG.hufPerPoint), 0),
     [selectedServices]
   );
 

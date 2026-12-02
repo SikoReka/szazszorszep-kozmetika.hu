@@ -36,6 +36,16 @@ export function addDaysISO(dateIso: string, days: number): string {
   return formatDateISO(dt);
 }
 
+export function addMonthsISO(dateIso: string, months: number): string {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const targetMonth = m - 1 + months;
+  const targetYear = y + Math.floor(targetMonth / 12);
+  const normMonth = ((targetMonth % 12) + 12) % 12;
+  const maxDayInMonth = new Date(Date.UTC(targetYear, normMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(d, maxDayInMonth);
+  return formatDateISO(new Date(Date.UTC(targetYear, normMonth, clampedDay)));
+}
+
 export function diffDaysISO(laterIso: string, earlierIso: string): number {
   const [y1, m1, d1] = laterIso.split('-').map(Number);
   const [y2, m2, d2] = earlierIso.split('-').map(Number);

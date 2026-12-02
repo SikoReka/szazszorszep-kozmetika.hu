@@ -1,175 +1,132 @@
 // src/shared/loyaltyConfig.ts
-// Központi, könnyen módosítható konfiguráció a Százszorszép Klub (Hűségprogram 2.0) & Foglaló szabályaihoz
+// Központi konfiguráció — Százszorszép Hűségprogram ("A törődés, ami visszatér hozzád. 🌸")
 
-export type TierKey = 'alap' | 'ezust' | 'arany' | 'platina';
+export type TierKey = 'alap' | 'arany' | 'premium';
 
 export interface TierDefinition {
   key: TierKey;
   label: string;
-  minSpent: number;
-  maxSpent: number | null;
-  levelUpBonusPoints: number;
-  birthdayBonusPoints: number;
+  subtitle: string;
+  minLifetimePoints: number;
+  maxLifetimePoints: number | null;
   perks: string[];
   badgeColor: string;
 }
 
 export const LOYALTY_CONFIG = {
-  // Pontszámítás: (kezelés ára * 50%) / 10  == kezelés árának 5%-a (1 pont = 1 Ft)
-  // Ha később 10%-ra váltotok, elég ezt 0.10-re állítani!
-  pointsEarnRate: 0.05,
-  pointValueHuf: 1,
+  // 100 Ft ténylegesen kifizetett kezelés = 1 gyűjtőpont
+  hufPerPoint: 100,
+  // 1 pont beváltási értéke = 5 Ft kedvezmény (5% visszatérítés)
+  pointValueHuf: 5,
 
-  // Beváltási korlátok
-  minRedeemPoints: 10000,
-  fullRedeemMaxBalance: 50000,
-  overCapMaxShare: 0.5, // 50.000 pont feletti egyenlegnél max 50% fizethető ponttal
+  // Beváltási szabályok
+  minRedeemTreatmentPriceHuf: 10000, // Minimum 10 000 Ft-os kezelésnél használható fel
+  maxDiscountShare: 0.5, // Egy kezelésnél max. a kedvezmények utáni ár 50%-a
+
+  // Lejárati szabályok (FIFO)
+  treatmentPointValidityMonths: 24,
+  birthdayBonusPoints: 500, // Egységesen 500 pont (= 2 500 Ft) minden aktív tagnak
+  birthdayBonusValidityDays: 60,
+  expiryReminderDaysBefore: 30,
+
+  // Kommunikációs szabályok
+  nearTierThresholdPoints: 300, // Ha <= 300 pont hiányzik a következő szinthez
+  nearTierCooldownDays: 30,
+  maxMarketingEmailsPerMonth: 2,
 
   // Foglalási szabályok
-  maxAdvanceBookingDays: 60, // Max 2 hónap előre
+  maxAdvanceBookingDays: 60,
   slotStepMinutes: 15,
 
-  // Visszaesési / Inaktivitási határok (napokban)
-  downgradeWarning3MonthsDays: 90,
-  downgradeWarning5MonthsDays: 150,
-  downgradeWarning1WeekDays: 173,
-  downgradeThresholdDays: 180,
-
-  // Év végi pontlejárati figyelmeztető napok (Dec 31 előtt hány nappal)
-  expiryWarningDaysBeforeDec31: [45, 18, 4],
-
-  // Google Értékelő link (később cserélhető Réka pontos Google Maps review linkjére)
   googleReviewUrl:
     'https://www.google.com/search?q=Sz%C3%A1zszorsz%C3%A9p+Kozmetika+M%C3%B3rahalom+v%C3%A9lem%C3%A9nyek',
 } as const;
 
-export const TIER_ORDER: TierKey[] = ['alap', 'ezust', 'arany', 'platina'];
+export const TIER_ORDER: TierKey[] = ['alap', 'arany', 'premium'];
 
 export const TIERS: Record<TierKey, TierDefinition> = {
   alap: {
     key: 'alap',
-    label: 'Alap szint',
-    minSpent: 0,
-    maxSpent: 50000,
-    levelUpBonusPoints: 0,
-    birthdayBonusPoints: 500,
-    perks: ['500 születésnapi ajándékpont évente', 'VIP hírek és újdonságok'],
-    badgeColor: '#94a3b8',
-  },
-  ezust: {
-    key: 'ezust',
-    label: 'Ezüst szint',
-    minSpent: 50000,
-    maxSpent: 150000,
-    levelUpBonusPoints: 500,
-    birthdayBonusPoints: 750,
+    label: 'Százszorszép – Alapszint',
+    subtitle: '0 – 1 999 összesített gyűjtőpont',
+    minLifetimePoints: 0,
+    maxLifetimePoints: 1999,
     perks: [
-      '500 Ft értékű szintlépési ajándékpont',
-      '750 születésnapi ajándékpont évente',
-      'Elsőbbségi értesítés új időpontokról',
+      'Belépéskor automatikusan jár',
+      'Minden 100 Ft kezelés után 1 pont (1 pont = 5 Ft kedvezmény)',
+      'Évi 500 születésnapi bónuszpont (2 500 Ft értékben)',
     ],
-    badgeColor: '#cbd5e1',
+    badgeColor: '#94a3b8',
   },
   arany: {
     key: 'arany',
-    label: 'Arany szint',
-    minSpent: 150000,
-    maxSpent: 300000,
-    levelUpBonusPoints: 1000,
-    birthdayBonusPoints: 1000,
+    label: 'Arany Százszorszép – Törzsvendég',
+    subtitle: '2 000 – 4 999 összesített gyűjtőpont',
+    minLifetimePoints: 2000,
+    maxLifetimePoints: 4999,
     perks: [
-      '1 000 Ft értékű szintlépési ajándékpont',
-      '1 000 születésnapi ajándékpont évente',
-      'Elsőbbségi értesítés és kiemelt akciók',
+      'Az alapszint összes előnye (visszasorolás nélkül)',
+      'Évente egy exkluzív kis ajándék a szalonban',
+      'Kiemelt időpontfoglalási lehetőség',
     ],
     badgeColor: '#d4af37',
   },
-  platina: {
-    key: 'platina',
-    label: 'Platina szint',
-    minSpent: 300000,
-    maxSpent: null,
-    levelUpBonusPoints: 2000,
-    birthdayBonusPoints: 1500,
+  premium: {
+    key: 'premium',
+    label: 'Prémium Százszorszép – VIP',
+    subtitle: '5 000 vagy több összesített gyűjtőpont',
+    minLifetimePoints: 5000,
+    maxLifetimePoints: null,
     perks: [
-      '2 000 Ft értékű szintlépési ajándékpont',
-      '1 500 születésnapi ajándékpont évente',
-      'Exkluzív próbák és minták a szalonban',
-      'VIP-előértesítés kiemelt napokról',
+      'A korábbi szintek összes előnye (örökre megmarad)',
+      'Évente egy prémium meglepetés',
+      'Elsőbbségi tájékoztatás új kezelésekről és különleges ajánlatokról',
     ],
-    badgeColor: '#e2e8f0',
+    badgeColor: '#0f172a',
   },
 };
 
+export const SHORT_GUEST_RULES =
+  'A Százszorszép Hűségprogramban a vendégek a kifizetett kozmetikai kezelések után pontokat gyűjthetnek. Minden 100 Ft után 1 pont jár, amely 5 Ft kedvezményre váltható be. A pontok legalább 10 000 Ft értékű kezelésnél használhatók fel, egy alkalommal legfeljebb a kezelés árának 50%-áig. A pontok a jóváírástól számított 24 hónapig érvényesek. Minden aktív tag évente 500 születésnapi bónuszpontot kap, amely 60 napig használható fel, és nem számít bele a hűségszint elérésébe. A hűségszintet a kezelések után valaha megszerzett pontok összesített száma határozza meg; a beváltás és a pontok lejárata a már elért szintet nem csökkenti. A pont készpénzre nem váltható és másra át nem ruházható.';
+
 export const CLUB_RULES_SECTIONS = [
   {
-    roman: 'I.',
-    title: 'Pontgyűjtés',
+    roman: '1.',
+    title: 'Pontgyűjtés (100 Ft = 1 pont)',
     bullets: [
-      'A hűségprogramban részt vevő vendégek a jogosult kozmetikai kezelések igénybevételével pontokat gyűjthetnek.',
-      'A pontok jóváírása a kezelés teljesítését és annak kifizetését követően történik.',
-      'A pontok értéke: 1 pont = 1 Ft beváltási érték. Számítás: (kezelés ára × 50%) / 10.',
-      'A pontgyűjtés alapja a ténylegesen kifizetett összeg.',
-      'Dióda lézeres és esztétikai kezelések után nem jár pontjóváírás.',
+      '100 Ft ténylegesen kifizetett, jogosult kozmetikai kezelési díj = 1 gyűjtőpont (100 Ft alatti maradvány nem kerekítődik felfelé).',
+      '1 pont beváltási értéke = 5 Ft kedvezmény.',
+      'Részben ponttal fizetett kezelésnél az új pontok kizárólag a kedvezmények levonása után ténylegesen kifizetett összeg után járnak.',
+      'Termékvásárlás, dióda lézeres és esztétikai kezelések után nem jár pontjóváírás.',
     ],
   },
   {
-    roman: 'II.',
-    title: 'Pontbeváltás',
+    roman: '2.',
+    title: 'Pontok beváltása (FIFO-elv)',
     bullets: [
-      'A pontok kizárólag kozmetikai kezelések igénybevételére válthatók be.',
-      'Dióda lézeres és esztétikai kezelések esetében pontbeváltásra nincs lehetőség.',
-      'Pontbeváltásra legalább 10 000 pont összegyűjtését követően van lehetőség.',
-      'A pontok beváltási értéke 1 pont = 1 Ft.',
-      'Az 50 000 pontos határig a rendelkezésre álló pontok teljes egészükben felhasználhatók a választott kezelés értékének erejéig.',
-      'Az 50 000 pont feletti egyenleg esetén egy adott kezelésnél legfeljebb annak listaárának 50%-a váltható be pontokból.',
-      'A fel nem használt pontok a vendég egyenlegén maradnak, és később is felhasználhatók az érvényességi időn belül.',
+      'A pontok beváltása minimum 10 000 Ft értékű jogosult kozmetikai kezelés esetén lehetséges.',
+      'Egy kezelésnél a pontokból adott kedvezmény legfeljebb az adott kezelés árának 50%-a lehet.',
+      'Beváltáskor a legrégebben lejáró pontokat használja fel először a rendszer (FIFO-elv).',
+      'Más kuponnal vagy akciós kedvezménnyel nem vonható össze; készpénzre nem váltható, át nem ruházható.',
     ],
   },
   {
-    roman: 'III.',
-    title: 'Hűségszintek',
+    roman: '3.',
+    title: 'Érvényesség & Lejárat',
     bullets: [
-      'Alap szint (0 – 50 000 Ft összesített költés)',
-      'Ezüst szint (50 000 – 150 000 Ft): egyszeri +500 szintlépési ajándékpont',
-      'Arany szint (150 000 – 300 000 Ft): egyszeri +1 000 szintlépési ajándékpont',
-      'Platina szint (300 000 Ft felett): egyszeri +2 000 szintlépési ajándékpont',
+      'A kezelések után szerzett pontok a jóváírás napjától számított 24 hónapig érvényesek.',
+      'A születésnapi 500 bónuszpont (2 500 Ft érték) a jóváírástól számított 60 napig érvényes.',
+      'A rendszer a pontok lejárata előtt 30 nappal automatikus emlékeztető e-mailt küld.',
     ],
   },
   {
-    roman: 'IV.',
-    title: 'Születésnapi ajándékpontok',
+    roman: '4.',
+    title: 'Hűségszintek (Nincs visszasorolás!)',
     bullets: [
-      'A klubtagok évente egy alkalommal, születésnapjuk alkalmából ajándékpontokban részesülnek (Alap: 500, Ezüst: 750, Arany: 1 000, Platina: 1 500 pont).',
-      'A jóváíráshoz érvényes születési dátum szükséges a nyilvántartásban.',
-    ],
-  },
-  {
-    roman: 'V.',
-    title: 'Pontok érvényessége',
-    bullets: [
-      'A megszerzett pontokat legkésőbb az adott naptári év december 31. napjáig lehet felhasználni.',
-      'A fel nem használt pontok december 31-én lejárnak; január 1-jén a pontszámlák nullázódnak.',
-      'A lejárt pontok utólagos visszaállítására nincs lehetőség.',
-    ],
-  },
-  {
-    roman: 'VI.',
-    title: 'Hűségszintek megőrzése és visszaesés',
-    bullets: [
-      'Amennyiben a vendég 6 egymást követő hónapon keresztül nem vesz igénybe jogosult kozmetikai kezelést, egy hűségszinttel visszalép.',
-      'Minden további, kezelés nélküli 6 hónap után újabb egy szinttel csökken a besorolás.',
-      'Újbóli kezelés esetén az aktivitási időszak újraindul.',
-    ],
-  },
-  {
-    roman: 'VII.',
-    title: 'Általános rendelkezések',
-    bullets: [
-      'A pontok készpénzre nem válthatók, át nem ruházhatók, és más vendég pontjaival nem vonhatók össze.',
-      'A pontok ajándékutalványok vásárlására nem használhatók fel.',
-      'Visszatérítés vagy utólagos sztornózás esetén a jóváírt pontok törlésre kerülnek.',
-      'A részvételhez regisztráció és a szabályzat elfogadása szükséges.',
+      'Százszorszép – Alapszint: 0–1 999 összesített gyűjtőpont.',
+      'Arany Százszorszép – Törzsvendég: 2 000–4 999 összesített gyűjtőpont.',
+      'Prémium Százszorszép – VIP: 5 000+ összesített gyűjtőpont.',
+      'A születésnapi bónuszpont nem számít bele a szintlépésbe, a beváltás vagy pontlejárat pedig SOHA nem csökkenti az elért szintet.',
     ],
   },
 ];

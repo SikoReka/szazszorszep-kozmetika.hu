@@ -1,8 +1,9 @@
 // functions/api/admin/bookings.ts
-// Admin (Réka: mindenkiét látja) & Szakember (Csilla/Vivi: CSAK a sajátját látja) foglaláskezelő végpont
+// Foglalások kezelése & lezárása: FIFO pontbeváltás után ténylegesen kifizetett összegre számítódik az új gyűjtőpont!
 
 import { jsonResponse, requireStaff } from '../../lib/auth';
-import { creditPointsForTreatment, redeemPointsForTreatment } from '../../lib/loyaltyService';
+import { TIER_SPECS } from '../../lib/loyaltyRules';
+import { creditPointsForTreatment, redeemPointsFIFO } from '../../lib/loyaltyService';
 import { formatDateISO, getCurrentDate } from '../../lib/time';
 import type { Env } from '../../lib/types';
 
@@ -16,13 +17,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const fromDate = url.searchParams.get('from');
   const toDate = url.searchParams.get('to');
 
-  // Szigorú RBAC: sima szakember nem kérdezheti le más szakember naptárát!
   if (auth.session.role !== 'admin' && requestedStaffId && requestedStaffId !== auth.session.staffId) {
     return jsonResponse({ error: 'Csak a saját időpontjaidhoz és időbeosztásodhoz van hozzáférésed!' }, 403);
   }
 
   const effectiveStaffId = auth.session.role === 'admin' ? requestedStaffId : auth.session.staffId;
-
   const clauses: string[] = [];
   const params: any[] = [];
 
@@ -87,7 +86,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         .run();
       return jsonResponse({
         success: true,
-        message: action === 'cancel' ? 'Foglalás törölve.' : 'Nem jelent meg státuszra állítva.',
+        message: action === 'cancel' ? 'Foglalás lemondva (lemondott kezelés után nem jár pont).' : 'Nem jelent meg státuszra állítva.',
       });
     }
 
@@ -118,13 +117,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
 
       let redeemedPts = 0;
+      let discountHuf = 0;
       let awardedPts = 0;
       let loyaltySummary = '';
 
       if (targetUserId) {
         const reqRedeem = Number(redeemPoints || 0);
         if (reqRedeem > 0) {
-          const rRes = await redeemPointsForTreatment(env.DB, env, {
+          const rRes = await redeemPointsFIFO(env.DB, env, {
             userId: targetUserId,
             pointsToRedeem: reqRedeem,
             treatmentListPrice: redeemableTotal,
@@ -134,15 +134,16 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
             adminName: auth.session.name,
           });
           redeemedPts = rRes.redeemedPoints;
+          discountHuf = rRes.discountHuf;
         }
 
-        // Pontjóváírás alapja: a ténylegesen kifizetett jogosult összeg
-        const effectivePaid =
-          paidAmount !== undefined ? Number(paidAmount) : Math.max(0, eligibleTotal - redeemedPts);
+        // Szabályzat 2. pont: Részben ponttal fizetett kezelésnél a pontkedvezmény levonása UTÁNI összegre jár az új pont!
+        const effectiveCashPaid =
+          paidAmount !== undefined ? Number(paidAmount) : Math.max(0, eligibleTotal - discountHuf);
 
         const cRes = await creditPointsForTreatment(env.DB, env, {
           userId: targetUserId,
-          paidAmountHuf: effectivePaid,
+          paidCashHuf: effectiveCashPaid,
           isEligible: eligibleTotal > 0,
           serviceName: items.map((i) => i.service_name).join(', '),
           bookingId: bk.id,
@@ -150,10 +151,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
           note: `Foglalás teljesítése (#${bk.id})`,
         });
 
-        awardedPts = cRes.pointsEarned + cRes.levelUpBonus;
+        awardedPts = cRes.pointsEarned;
         loyaltySummary =
           eligibleTotal > 0
-            ? ` +${cRes.pointsEarned} pont jóváírva` + (cRes.levelUpBonus > 0 ? ` (+${cRes.levelUpBonus} szintlépés!)` : '')
+            ? ` +${cRes.pointsEarned} pont jóváírva` +
+              (cRes.newTier !== cRes.oldTier ? ` (Új szint: ${TIER_SPECS[cRes.newTier].label}!)` : '')
             : ' (Lézer/esztétika: nem pontozott kezelés)';
       }
 
