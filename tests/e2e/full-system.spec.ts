@@ -511,4 +511,70 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     expect(revokeData.user.points_balance).toBe(0);
     expect(revokeData.user.total_spent).toBe(0);
   });
+
+  test('8. Szalonbarát Admin UX: Demo minden szakemberhez, "Bogi" keresés 404 nélkül, Egységes chipek, Súgó & 390px mobil', async ({ page, request }) => {
+    await request.post('/api/auth/staff', { data: { staffId: 'reka', pin: '2026' } });
+
+    // Demo seed futtatása -> ellenőrizzük, hogy Réka, Csilla és Vivi is kapott próbafoglalást (aktív + teljesített)
+    const seedRes = await request.post('/api/admin/demo-seed', { data: { action: 'seed' } });
+    expect(seedRes.ok()).toBeTruthy();
+
+    const allBkRes = await (await request.get('/api/admin/bookings')).json();
+    for (const stId of ['reka', 'csilla', 'vivi']) {
+      const stBks = (allBkRes.bookings || []).filter((b: any) => b.staff_id === stId);
+      expect(stBks.some((b: any) => b.status === 'confirmed')).toBeTruthy();
+      expect(stBks.some((b: any) => b.status === 'completed')).toBeTruthy();
+    }
+
+    // "Bogi" keresés -> HTTP 200 és megtalálja Nagy Boglárkát!
+    const bogiRes = await request.get('/api/admin/points?q=Bogi');
+    expect(bogiRes.ok()).toBeTruthy();
+    const bogiData = await bogiRes.json();
+    expect(bogiData.user.name).toBe('Nagy Boglárka');
+
+    // UI ellenőrzés az új 4 fülös /admin felületen (belépés PIN űrlapon)
+    await page.goto('/admin');
+    await page.getByTestId('staff-login-select').selectOption('reka');
+    await page.getByTestId('staff-login-pin').fill('2026');
+    await page.getByTestId('staff-login-submit').click();
+
+    await expect(page.getByRole('button', { name: 'Időpontok' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hűségpult' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Naptár & Beosztás' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Szalon & Üzenetek' })).toBeVisible();
+
+    // Gyors súgó modal megnyitása
+    await page.getByRole('button', { name: 'Gyors súgó' }).click();
+    await expect(page.getByText('Gyors Szalon Súgó')).toBeVisible();
+    await page.getByRole('button', { name: 'Értem, köszönöm!' }).click();
+
+    // Időpont teljesítés + pontbeváltás modal kipróbálása
+    await page.getByRole('button', { name: /Kezelés kész/ }).first().click();
+    await expect(page.getByText('Kezelés lezárása –')).toBeVisible();
+    await page.getByRole('button', { name: 'Mégse' }).click();
+
+    // Naptár & Beosztás: egységes staff chipek + típus chipek ellenőrzése
+    await page.getByRole('button', { name: 'Naptár & Beosztás' }).click();
+    await page.getByRole('button', { name: 'Dr. Csilla' }).click();
+    await expect(page.getByText('Heti alap munkarend – Dr. Csilla')).toBeVisible();
+
+    // Szalon & Üzenetek: Kezelés modalban kattintható staff chipek (checkboxok helyett!)
+    await page.getByRole('button', { name: 'Szalon & Üzenetek' }).click();
+    await page.getByRole('button', { name: 'Új kezelés felvétele' }).click();
+    await expect(page.getByText('Ki végezheti ezt a kezelést?')).toBeVisible();
+    await page.getByRole('button', { name: 'Mégse' }).click();
+
+    // Hűségpult -> Vendég megnyitás + Vissza gomb
+    await page.getByRole('button', { name: 'Hűségpult' }).click();
+    await page.getByRole('button', { name: /Nagy Boglárka/ }).click();
+    await expect(page.getByTestId('loyalty-back-btn')).toBeVisible();
+    await page.getByTestId('loyalty-back-btn').click();
+
+    // 390px mobil nézetben sem csordul túl semmi az adminon belépve sem
+    await page.setViewportSize({ width: 390, height: 844 });
+    const adminOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+    expect(adminOverflow).toBeFalsy();
+
+    await request.post('/api/admin/demo-seed', { data: { action: 'clear' } });
+  });
 });

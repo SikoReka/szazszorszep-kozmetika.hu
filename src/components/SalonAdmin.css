@@ -1222,3 +1222,407 @@
   font-size: 0.8rem;
   color: #64748b;
 }
+
+
+/* ============================================================
+   Egységes Szalonbarát UX, Chipek, Modalok & Lebegő Toastok
+   ============================================================ */
+.nav-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.help-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ffffff;
+  border: 1px solid #d4af37;
+  color: #714921;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.help-pill-btn:hover {
+  background: #fdf8ea;
+}
+
+.chip-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.chip-bar-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #5c4b3c;
+  margin-right: 4px;
+}
+
+.staff-chip,
+.type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1.5px solid #e2d5c5;
+  background: #faf9f6;
+  color: #4a3525;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.staff-chip:hover,
+.type-chip:hover {
+  border-color: #d4af37;
+  background: #fdf8ea;
+}
+
+.staff-chip.active {
+  background: linear-gradient(135deg, #d4af37, #b88e22);
+  border-color: #b88e22;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(212, 175, 55, 0.25);
+}
+
+.type-chip.vacation.active {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #b91c1c;
+}
+
+.type-chip.holiday.active {
+  background: #f0fdf4;
+  border-color: #22c55e;
+  color: #15803d;
+}
+
+.type-chip.special.active {
+  background: #fffbeb;
+  border-color: #eab308;
+  color: #92400e;
+}
+
+.bk-time-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.bk-pts-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #fdf8ea;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  color: #8c6d1f;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field-group label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #5c4b3c;
+}
+
+.field-group input,
+.field-group select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #d9cbb8;
+  background: #ffffff;
+  font-size: 0.86rem;
+  color: #0f172a;
+}
+
+.labeled-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.su-labeled-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.field-action-end {
+  display: flex;
+  align-items: flex-end;
+}
+
+.cal-sub-card {
+  background: #faf9f6;
+  border: 1px solid #e7ddd0;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.cal-sub-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.cal-sub-head h3,
+.cal-sub-card h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: #2c241d;
+}
+
+.sub-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.su-extras-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.pin-reveal-badge {
+  background: #fdf8ea;
+  border: 1px solid #d4af37;
+  color: #714921;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.system-drawer-wrap {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px dashed #e2d5c5;
+}
+
+.system-drawer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  color: #64748b;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.system-drawer-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* Form Modalok */
+.admin-form-modal {
+  background: #ffffff;
+  width: 100%;
+  max-width: 540px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+  border: 1px solid #e7ddd0;
+}
+
+.modal-form-body {
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-summary-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: #faf9f6;
+  border: 1px solid #e7ddd0;
+  border-radius: 12px;
+  font-size: 0.9rem;
+}
+
+.modal-loyalty-card {
+  padding: 14px;
+  border-radius: 14px;
+  background: #fdf8ea;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+}
+
+.ml-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+  color: #5c4b3c;
+}
+
+.ml-result-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(212, 175, 55, 0.5);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.modal-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.help-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.help-guide-card {
+  background: #faf9f6;
+  border: 1px solid #e7ddd0;
+  border-radius: 12px;
+  padding: 11px 14px;
+}
+
+.help-guide-card strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #714921;
+  margin-bottom: 4px;
+}
+
+.help-guide-card p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #475569;
+}
+
+/* Lebegő Modern Toastok */
+.admin-toast-stack {
+  position: fixed;
+  bottom: 22px;
+  right: 22px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 380px;
+  width: calc(100vw - 32px);
+}
+
+.admin-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  border: 1px solid #e2d5c5;
+  font-size: 0.85rem;
+  font-weight: 600;
+  animation: toastSlideUp 0.22s ease-out;
+}
+
+.admin-toast span {
+  flex: 1;
+}
+
+.admin-toast button {
+  background: none;
+  border: none;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+  padding: 2px;
+}
+
+.admin-toast.toast-success {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.admin-toast.toast-error {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.admin-toast.toast-info {
+  background: #fdf8ea;
+  border-color: #d4af37;
+  color: #714921;
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 680px) {
+  .su-labeled-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-toast-stack {
+    right: 50%;
+    transform: translateX(50%);
+    bottom: 14px;
+  }
+}

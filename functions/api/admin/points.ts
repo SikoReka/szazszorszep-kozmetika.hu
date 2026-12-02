@@ -46,12 +46,18 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     `SELECT * FROM users
      WHERE qr_token = ?
         OR LOWER(email) = LOWER(?)
-        OR phone = ?
-        OR REPLACE(phone, ' ', '') = ?
+        OR (? != '' AND (phone = ? OR REPLACE(phone, ' ', '') = ?))
         OR LOWER(name) LIKE ?
+        OR LOWER(email) LIKE ?
+     ORDER BY CASE
+       WHEN qr_token = ? THEN 0
+       WHEN LOWER(name) = LOWER(?) THEN 1
+       WHEN LOWER(name) LIKE ? THEN 2
+       ELSE 3
+     END
      LIMIT 1`
   )
-    .bind(q, q, cleanPhone, cleanPhone, likeQ)
+    .bind(q, q, cleanPhone, cleanPhone, cleanPhone, likeQ, likeQ, q, q, likeQ)
     .first<any>();
 
   if (!user) {

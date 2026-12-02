@@ -52,8 +52,36 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
   const bookings = rows.results || [];
   for (const b of bookings) {
-    const items = await env.DB.prepare('SELECT * FROM booking_items WHERE booking_id = ?').bind(b.id).all();
-    b.items = items.results || [];
+    const itemsRes = await env.DB.prepare('SELECT * FROM booking_items WHERE booking_id = ?').bind(b.id).all<any>();
+    const items = itemsRes.results || [];
+    b.items = items;
+    b.eligible_total = items
+      .filter((it) => Number(it.points_eligible) === 1)
+      .reduce((acc, it) => acc + Number(it.price || 0), 0);
+    b.redeemable_total = items
+      .filter((it) => Number(it.points_redeemable) === 1)
+      .reduce((acc, it) => acc + Number(it.price || 0), 0);
+
+    // Keresse meg a vendég hűségkártyáját a gyors beváltás / pontnézet miatt
+    const cleanPhone = String(b.guest_phone || '').replace(/[^\d+]/g, '');
+    const guestUser = b.user_id
+      ? await env.DB.prepare('SELECT id, points_balance, tier FROM users WHERE id = ?').bind(b.user_id).first<any>()
+      : cleanPhone
+        ? await env.DB.prepare("SELECT id, points_balance, tier FROM users WHERE phone = ? OR REPLACE(phone, ' ', '') = ? LIMIT 1")
+            .bind(cleanPhone, cleanPhone)
+            .first<any>()
+        : null;
+
+    if (guestUser) {
+      b.guest_user_id = guestUser.id;
+      b.guest_points_balance = Number(guestUser.points_balance || 0);
+      const tKey = (guestUser.tier || 'alap') as keyof typeof TIER_SPECS;
+      b.guest_tier_label = (TIER_SPECS[tKey] || TIER_SPECS.alap).label;
+    } else {
+      b.guest_user_id = null;
+      b.guest_points_balance = 0;
+      b.guest_tier_label = null;
+    }
   }
 
   return jsonResponse({ success: true, bookings });

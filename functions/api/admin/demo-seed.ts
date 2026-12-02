@@ -151,109 +151,150 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
   const day1 = nextWeekdayISO(todayIso, [1, 2, 3, 4, 5], 0);
   const day2 = nextWeekdayISO(todayIso, [1, 2, 3, 4, 5], 1);
+  const pastDay = addDaysISO(todayIso, -2);
   const nextSat = nextWeekdayISO(todayIso, [6], 0);
   const nextSun = nextWeekdayISO(todayIso, [0], 0);
 
-  const demoBookings = [
-    {
-      id: 'demo_bk_reka_1',
-      userId: 'demo_user_bogi',
-      staffId: 'reka',
-      name: 'Nagy Boglárka',
-      phone: '+36303003003',
-      email: 'bogi.nagy@pelda-vendeg.hu',
-      date: day1,
-      start: '10:00',
-      end: '11:45',
-      dur: 105,
-      price: 21900,
-      items: [
-        { sid: 'szazszorszep-ritual', name: 'Százszorszép Rituálé', dur: 90, price: 19900, elig: 1, red: 1, excl: null },
-        { sid: 'bajusz-gyanta', name: 'Bajusz gyanta', dur: 15, price: 2000, elig: 1, red: 1, excl: null },
-      ],
-    },
-    {
-      id: 'demo_bk_vivi_1',
-      userId: 'demo_user_eszter',
-      staffId: 'vivi',
-      name: 'Kovács Eszter',
-      phone: '+36302002002',
-      email: 'eszter.kovacs@pelda-vendeg.hu',
-      date: day1,
-      start: '13:00',
-      end: '14:45',
-      dur: 105,
-      price: 18000,
-      items: [
-        { sid: 'szempilla-lifting', name: 'Szempilla Lifting & Tartós Festés', dur: 60, price: 9500, elig: 1, red: 1, excl: null },
-        { sid: 'szemoldok-laminalas', name: 'Szemöldök Laminálás & Formázás', dur: 45, price: 8500, elig: 1, red: 1, excl: null },
-      ],
-    },
-    {
-      id: 'demo_bk_reka_ems',
-      userId: 'demo_user_viki',
-      staffId: 'reka',
-      name: 'Tóth Viktória',
-      phone: '+36304004004',
-      email: 'viki.toth@pelda-vendeg.hu',
-      date: day2,
-      start: '11:00',
-      end: '11:45',
-      dur: 45,
-      price: 15000,
-      items: [
-        { sid: 'ems-alakformalas', name: 'EMS Alakformáló Kezelés', dur: 45, price: 15000, elig: 1, red: 1, excl: 'ems_massage' },
-      ],
-    },
-    {
-      id: 'demo_bk_csilla_est',
-      userId: 'demo_user_hanna',
-      staffId: 'csilla',
-      name: 'Szabó Hanna',
-      phone: '+36301001001',
-      email: 'hanna.szabo@pelda-vendeg.hu',
-      date: nextSat,
-      start: '10:00',
-      end: '10:45',
-      dur: 45,
-      price: 35000,
-      items: [
-        { sid: 'esztetika-konzultacio', name: 'Esztétikai Kezelés & Bőrbooster', dur: 45, price: 35000, elig: 0, red: 0, excl: null },
-      ],
-    },
-    {
-      id: 'demo_bk_reka_laser',
-      userId: 'demo_user_bogi',
-      staffId: 'reka',
-      name: 'Nagy Boglárka',
-      phone: '+36303003003',
-      email: 'bogi.nagy@pelda-vendeg.hu',
-      date: nextSun,
-      start: '09:30',
-      end: '10:30',
-      dur: 60,
-      price: 35000,
-      items: [
-        { sid: 'dioda-teljes-lab', name: 'Elysion Pro Dióda Lézer – Teljes láb', dur: 60, price: 35000, elig: 0, red: 0, excl: null },
-      ],
-    },
-  ];
+  function addMinsToHHMM(hhmm: string, mins: number): string {
+    const [h, m] = hhmm.split(':').map(Number);
+    const total = h * 60 + m + mins;
+    const nh = Math.floor(total / 60) % 24;
+    const nm = total % 60;
+    return `${String(nh).padStart(2, '0')}:${String(nm).padStart(2, '0')}`;
+  }
 
-  for (const b of demoBookings) {
-    await env.DB.prepare(
-      `INSERT INTO bookings (id, user_id, staff_id, guest_name, guest_phone, guest_email, booking_date, start_time, end_time, total_duration_min, total_price, status, terms_accepted_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?)`
-    )
-      .bind(b.id, b.userId, b.staffId, b.name, b.phone, b.email, b.date, b.start, b.end, b.dur, b.price, now.toISOString(), todayIso, todayIso)
-      .run();
+  // Minden aktív csapattaghoz (pl. Réka, Dr. Csilla, Vivi és bármelyik új szakember) teszünk próbafoglalásokat (aktív + teljesített)
+  const activeStaffRes = await env.DB.prepare('SELECT id, name FROM staff WHERE active = 1 ORDER BY sort_order ASC, id ASC').all<{
+    id: string;
+    name: string;
+  }>();
+  const activeStaffList = activeStaffRes.results || [];
 
-    for (const it of b.items) {
+  const allServicesRes = await env.DB.prepare('SELECT * FROM services WHERE active = 1').all<any>();
+  const allServices = allServicesRes.results || [];
+  const staffSvcRes = await env.DB.prepare('SELECT staff_id, service_id FROM staff_services').all<{
+    staff_id: string;
+    service_id: string;
+  }>();
+  const staffSvcLinks = staffSvcRes.results || [];
+
+  let totalSeededBookings = 0;
+
+  for (let sIdx = 0; sIdx < activeStaffList.length; sIdx++) {
+    const st = activeStaffList[sIdx];
+    const assignedIds = new Set(staffSvcLinks.filter((l) => l.staff_id === st.id).map((l) => l.service_id));
+    let staffSvcs = allServices.filter((sv) => assignedIds.has(sv.id));
+    if (staffSvcs.length === 0) staffSvcs = allServices.slice(0, 2);
+
+    const regularSvcs = staffSvcs.filter((sv) => sv.schedule_mode !== 'specific_dates');
+    const specialSvcs = staffSvcs.filter((sv) => sv.schedule_mode === 'specific_dates');
+    const primarySvc = regularSvcs[0] || staffSvcs[0];
+    const secondarySvc = regularSvcs[1] || staffSvcs[1] || primarySvc;
+    const specialSvc = specialSvcs[0];
+
+    const guestA = demoUsers[sIdx % demoUsers.length];
+    const guestB = demoUsers[(sIdx + 1) % demoUsers.length];
+    const guestC = demoUsers[(sIdx + 2) % demoUsers.length];
+
+    // 1. Közelgő aktív foglalás #1 (a saját munkanapra / speciális napra igazítva)
+    const start1 = `${String(9 + (sIdx % 3) * 2).padStart(2, '0')}:00`;
+    const date1 = primarySvc.schedule_mode === 'specific_dates' ? (primarySvc.category === 'esztetika' ? nextSat : nextSun) : day1;
+    const bkRows: Array<{
+      id: string;
+      guest: (typeof demoUsers)[0];
+      date: string;
+      start: string;
+      status: 'confirmed' | 'completed';
+      svcList: any[];
+      awarded: number;
+    }> = [
+      {
+        id: `demo_bk_${st.id}_upcoming1`,
+        guest: guestA,
+        date: date1,
+        start: start1,
+        status: 'confirmed',
+        svcList: [primarySvc],
+        awarded: 0,
+      },
+      {
+        id: `demo_bk_${st.id}_completed1`,
+        guest: guestC,
+        date: pastDay,
+        start: `${String(10 + (sIdx % 4)).padStart(2, '0')}:30`,
+        status: 'completed',
+        svcList: [secondarySvc],
+        awarded: Number(secondarySvc.points_eligible) === 1 ? Math.floor(Number(secondarySvc.price || 0) / 100) : 0,
+      },
+    ];
+
+    // Ha van kiemelt napi (pl. Lézer vasárnap / Esztétika szombat) vagy második rendszeres kezelése, adunk hozzá még egy aktívat
+    const extraSvc = specialSvc || secondarySvc;
+    if (extraSvc) {
+      const extraDate =
+        extraSvc.schedule_mode === 'specific_dates'
+          ? extraSvc.category === 'esztetika'
+            ? nextSat
+            : nextSun
+          : day2;
+      bkRows.push({
+        id: `demo_bk_${st.id}_upcoming2`,
+        guest: guestB,
+        date: extraDate,
+        start: `${String(11 + (sIdx % 3)).padStart(2, '0')}:30`,
+        status: 'confirmed',
+        svcList: [extraSvc],
+        awarded: 0,
+      });
+    }
+
+    for (const row of bkRows) {
+      const totalDur = row.svcList.reduce((acc, sv) => acc + Number(sv.duration_min || 45), 0);
+      const totalPrice = row.svcList.reduce((acc, sv) => acc + Number(sv.price || 0), 0);
+      const endTime = addMinsToHHMM(row.start, totalDur);
+
       await env.DB.prepare(
-        `INSERT INTO booking_items (booking_id, service_id, service_name, duration_min, price, points_eligible, points_redeemable, exclusive_group)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO bookings (id, user_id, staff_id, guest_name, guest_phone, guest_email, booking_date, start_time, end_time, total_duration_min, total_price, status, points_awarded, terms_accepted_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(b.id, it.sid, it.name, it.dur, it.price, it.elig, it.red, it.excl)
+        .bind(
+          row.id,
+          row.guest.id,
+          st.id,
+          row.guest.name,
+          row.guest.phone,
+          row.guest.email,
+          row.date,
+          row.start,
+          endTime,
+          totalDur,
+          totalPrice,
+          row.status,
+          row.awarded,
+          now.toISOString(),
+          todayIso,
+          todayIso
+        )
         .run();
+
+      for (const sv of row.svcList) {
+        await env.DB.prepare(
+          `INSERT INTO booking_items (booking_id, service_id, service_name, duration_min, price, points_eligible, points_redeemable, exclusive_group)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(
+            row.id,
+            sv.id,
+            sv.name,
+            Number(sv.duration_min || 45),
+            Number(sv.price || 0),
+            Number(sv.points_eligible ?? 1),
+            Number(sv.points_redeemable ?? 1),
+            sv.exclusive_group || null
+          )
+          .run();
+      }
+      totalSeededBookings++;
     }
   }
 
@@ -267,10 +308,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     guestName: 'Nagy Boglárka',
     staffName: 'Sikó Réka',
     bookingDate: day1,
-    startTime: '10:00',
-    endTime: '11:45',
-    servicesList: ['Százszorszép Rituálé (90 perc – 19 900 Ft)', 'Bajusz gyanta (15 perc – 2 000 Ft)'],
-    totalPrice: 21900,
+    startTime: '09:00',
+    endTime: '10:30',
+    servicesList: ['Százszorszép Rituálé (90 perc – 19 900 Ft)'],
+    totalPrice: 19900,
     googleReviewUrl: LOYALTY_CONFIG.googleReviewUrl,
   });
 
@@ -281,7 +322,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     { to: 'bogi.nagy@pelda-vendeg.hu', uid: 'demo_user_bogi', bid: null, type: 'loyalty_birthday', tpl: bdayTpl, mkt: 0, dk: 'demo_em_4' },
     { to: 'viki.toth@pelda-vendeg.hu', uid: 'demo_user_viki', bid: null, type: 'loyalty_redeem', tpl: redTpl, mkt: 0, dk: 'demo_em_5' },
     { to: 'viki.toth@pelda-vendeg.hu', uid: 'demo_user_viki', bid: null, type: 'loyalty_expiry_30d', tpl: expTpl, mkt: 0, dk: 'demo_em_6' },
-    { to: 'bogi.nagy@pelda-vendeg.hu', uid: 'demo_user_bogi', bid: 'demo_bk_reka_1', type: 'booking_confirmation', tpl: bkConfTpl, mkt: 0, dk: 'demo_em_7' },
+    { to: 'bogi.nagy@pelda-vendeg.hu', uid: 'demo_user_bogi', bid: `demo_bk_${activeStaffList[0]?.id || 'reka'}_upcoming1`, type: 'booking_confirmation', tpl: bkConfTpl, mkt: 0, dk: 'demo_em_7' },
   ];
 
   const monthKey = todayIso.slice(0, 7);
@@ -296,6 +337,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
   return jsonResponse({
     success: true,
-    message: '4 demo klubtag (Alap–Prémium FIFO tételekkel), 5 foglalás és 7 megtekinthető új e-mail sablon sikeresen betöltve!',
+    message: `4 demo klubtag, ${totalSeededBookings} próbafoglalás (${activeStaffList.length} szakemberhez elosztva) és 7 megtekinthető e-mail sablon sikeresen betöltve!`,
   });
 };
