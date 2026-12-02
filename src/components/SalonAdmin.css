@@ -898,9 +898,15 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   font-size: 0.8rem;
-  padding: 6px 0;
+  padding: 7px 0;
   border-bottom: 1px solid #f1f5f9;
+}
+
+.su-hist-row > strong {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .weekly-grid {
@@ -1617,8 +1623,140 @@
 }
 
 @media (max-width: 680px) {
+  .admin-page-wrapper {
+    padding: 14px 10px 80px;
+  }
+  .admin-nav-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .back-link {
+    white-space: nowrap;
+    font-size: 0.78rem;
+    padding: 8px 12px;
+    min-height: 38px;
+    box-sizing: border-box;
+  }
+  .nav-right-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .help-pill-btn {
+    white-space: nowrap;
+    min-height: 38px;
+    padding: 6px 11px;
+    font-size: 0.76rem;
+    flex-shrink: 0;
+  }
+  .admin-user-pill {
+    flex: 1;
+    min-width: 0;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 38px;
+    padding: 4px 10px;
+    font-size: 0.76rem;
+    box-sizing: border-box;
+  }
+  .admin-user-pill span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .admin-logout-btn {
+    padding: 6px 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .admin-tabs-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .admin-tabs-bar button {
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.8rem;
+  }
+  .admin-card-panel {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .su-stats-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
   .su-labeled-grid {
     grid-template-columns: 1fr;
+  }
+  .su-labeled-grid .btn-sm-gold {
+    width: 100%;
+    justify-content: center;
+  }
+  .search-scan-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .search-input-wrap {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .search-scan-row input {
+    min-width: 0;
+  }
+  .search-scan-row .btn-sm-gold,
+  .search-scan-row .btn-sm-outline {
+    width: 100%;
+    justify-content: center;
+  }
+  .ov-row:not(.ov-vacation):not(.ov-holiday):not(.ov-special_open_day) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .ov-row:not(.ov-vacation):not(.ov-holiday):not(.ov-special_open_day) > button {
+    width: 100%;
+    justify-content: center;
+  }
+  .bk-card-actions {
+    width: 100%;
+  }
+  .bk-card-actions button {
+    flex: 1;
+    justify-content: center;
+  }
+  .panel-head-row .btn-sm-gold,
+  .sub-toolbar .btn-sm-gold,
+  .sub-toolbar .btn-sm-outline {
+    width: 100%;
+    justify-content: center;
+  }
+  .modal-footer-actions button {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .staff-chip,
+  .type-chip {
+    min-height: 40px;
+    padding: 8px 13px;
+  }
+  .btn-sm-gold,
+  .btn-sm-outline,
+  .btn-sm-red,
+  .btn-back-guests {
+    min-height: 42px;
+  }
+  .field-group input,
+  .field-group select,
+  .search-scan-row input,
+  .pin-input-field {
+    min-height: 42px;
+    font-size: 16px;
   }
   .admin-toast-stack {
     right: 50%;

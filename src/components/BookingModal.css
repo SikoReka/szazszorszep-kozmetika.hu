@@ -758,6 +758,25 @@
   }
 }
 
+@media (max-width: 520px) {
+  .booking-standalone-page {
+    padding: 12px 8px 48px;
+  }
+  .booking-steps-bar span {
+    font-size: 0.68rem;
+    padding: 10px 3px;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .bk-slot-btn,
+  .bk-nav-btn,
+  .bk-submit-btn {
+    min-height: 42px;
+  }
+}
+
 
 .bk-special-tip {
   background: #fffbeb;
