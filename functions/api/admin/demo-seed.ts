@@ -143,7 +143,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   await env.DB.prepare(
     `INSERT INTO points_log (user_id, admin_name, action, points_delta, spent_delta, previous_points, new_points, previous_tier, new_tier, service_name, note, created_at) VALUES
      ('demo_user_hanna', 'Sikó Réka', 'EARN', 175, 17500, 0, 175, 'alap', 'alap', 'Mesotica Hyaluron 3D kezelés', '17 500 Ft kifizetés (100 Ft = 1 pt)', ?),
-     ('demo_user_bogi', 'Sikó Réka', 'BIRTHDAY_BONUS', 500, 0, 1950, 2450, 'arany', 'arany', 'Születésnapi bónusz', 'Születésnap hónapja +500 pt (60 napig érvényes)', ?),
+     ('demo_user_bogi', 'Sikó Réka', 'BIRTHDAY_BONUS', 500, 0, 1950, 2450, 'arany', 'arany', 'Születésnapi bónusz', 'Születésnapi ajándék +500 pt (60 napig érvényes)', ?),
      ('demo_user_viki', 'Sikó Réka', 'EARN', 280, 28000, 2920, 3200, 'premium', 'premium', 'Thesera Fájdalommentes Arclifting', '28 000 Ft kifizetés', ?)`
   )
     .bind(todayIso, todayIso, todayIso)
@@ -183,11 +183,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   for (let sIdx = 0; sIdx < activeStaffList.length; sIdx++) {
     const st = activeStaffList[sIdx];
     const assignedIds = new Set(staffSvcLinks.filter((l) => l.staff_id === st.id).map((l) => l.service_id));
-    let staffSvcs = allServices.filter((sv) => assignedIds.has(sv.id));
-    if (staffSvcs.length === 0) staffSvcs = allServices.slice(0, 2);
+    // Dióda lézer ('lezer') NE kerüljön be a confirmed próbafoglalások közé!
+    let staffSvcs = allServices.filter((sv) => assignedIds.has(sv.id) && sv.category !== 'lezer');
+    if (staffSvcs.length === 0) staffSvcs = allServices.filter((sv) => sv.category !== 'lezer').slice(0, 2);
 
     const regularSvcs = staffSvcs.filter((sv) => sv.schedule_mode !== 'specific_dates');
-    const specialSvcs = staffSvcs.filter((sv) => sv.schedule_mode === 'specific_dates');
+    const specialSvcs = staffSvcs.filter((sv) => sv.schedule_mode === 'specific_dates' && sv.category !== 'lezer');
     const primarySvc = regularSvcs[0] || staffSvcs[0];
     const secondarySvc = regularSvcs[1] || staffSvcs[1] || primarySvc;
     const specialSvc = specialSvcs[0];

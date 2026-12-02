@@ -223,7 +223,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       });
 
       const createdUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<any>();
-      // Ha pont a születésnapja hónapjában regisztrál, megkaphatja az az évi születésnapi bónuszt
+      // Ha pont a születésnapján regisztrál, azonnal megkapja az az évi születésnapi bónuszt
       if (createdUser) {
         await creditBirthdayBonusIfEligible(env.DB, env, createdUser, todayIso);
       }

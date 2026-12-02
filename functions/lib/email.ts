@@ -88,7 +88,7 @@ export const EmailTemplates = {
         <ul style="margin:0;padding-left:18px;font-size:14px;color:#475569;">
           <li><strong>Pontgyűjtés:</strong> Minden <strong>100 Ft</strong> jogosult kozmetikai kezelés után <strong>1 gyűjtőpont</strong> jár.</li>
           <li><strong>Beváltás:</strong> <strong>1 pont = 5 Ft kedvezmény</strong> (legalább 10 000 Ft-os kezelésnél, max. a kezelés árának 50%-áig).</li>
-          <li><strong>Születésnapi meglepetés:</strong> Születésnapod hónapjában <strong>500 ajándékponttal</strong> (2 500 Ft) kedveskedünk (60 napig érvényes).</li>
+          <li><strong>Születésnapi meglepetés:</strong> Születésnapodon <strong>500 ajándékponttal</strong> (2 500 Ft) kedveskedünk (60 napig érvényes).</li>
           <li><strong>Érvényesség:</strong> Kezelési pontjaid <strong>24 hónapig</strong> érvényesek (FIFO-elvvel mindig a legrégebbieket használjuk fel először).</li>
           <li><strong>Szintek:</strong> Alap (0–1 999 pt), Arany (2 000–4 999 pt) és Prémium VIP (5 000+ pt) — a már elért szinted sosem vész el!</li>
         </ul>

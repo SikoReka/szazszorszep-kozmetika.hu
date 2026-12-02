@@ -353,8 +353,8 @@ export async function redeemPointsFIFO(
 
 export async function creditBirthdayBonusIfEligible(db: D1Database, env: Env, user: any, todayIso: string): Promise<boolean> {
   const currentYear = Number(todayIso.slice(0, 4));
-  const currentMonth = todayIso.slice(5, 7);
-  if (!user.birth_date || user.birth_date.slice(5, 7) !== currentMonth) return false;
+  const todayMMDD = todayIso.slice(5, 10);
+  if (!user.birth_date || user.birth_date.slice(5, 10) !== todayMMDD) return false;
   if (user.birthday_bonus_year && Number(user.birthday_bonus_year) >= currentYear) return false;
 
   const bonus = RULES.birthdayBonusPoints; // Egységesen 500 pont (2 500 Ft)

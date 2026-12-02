@@ -341,25 +341,28 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     expect(types).toContain('booking_reminder_1w');
     expect(types).toContain('booking_reminder_day');
 
-    // T = 2026-07-01 (Születésnap hónapja - Július!) -> +500 szülinapi pont (60 nap érvényesség: 2026-08-30), nem növeli a szintlépő gyűjtőpontot!
+    // T = 2026-07-01 (Még NEM a pontos születésnapja 07-10 -> NEM kaphatja meg előre!)
     await devCall(request, { action: 'set_time', isoDate: '2026-07-01T08:00:00Z' });
+    await runCron(request);
+    const beforeExactBday = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
+    expect(beforeExactBday.user.points_balance).toBe(600);
+
+    // T = 2026-07-10 (PONTOS SZÜLETÉSNAP 07-10!) -> +500 szülinapi pont (60 nap érvényesség: 2026-09-08), nem növeli a gyűjtőpontot + 30 napos lejárat e-mail is megy!
+    await devCall(request, { action: 'set_time', isoDate: '2026-07-10T08:00:00Z' });
     const bdayCron = await runCron(request);
     expect(bdayCron.summary.birthdaysCredited).toBeGreaterThanOrEqual(1);
 
     const afterBday = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
     expect(afterBday.user.points_balance).toBe(1100);
     expect(afterBday.user.lifetime_earned_points).toBe(5000);
-    expect(afterBday.lots.some((l: any) => l.source_type === 'BIRTHDAY' && l.expires_at === '2026-08-30')).toBeTruthy();
+    expect(afterBday.lots.some((l: any) => l.source_type === 'BIRTHDAY' && l.expires_at === '2026-09-08')).toBeTruthy();
 
-    // T = 2026-07-10 -> 30 nappal a 2026-08-05 lejárat előtt emlékeztető e-mail!
-    await devCall(request, { action: 'set_time', isoDate: '2026-07-10T08:00:00Z' });
-    await runCron(request);
     const expiryWarn = await devCall(request, { action: 'inspect_emails', userId });
     expect(expiryWarn.emails.some((e: any) => e.email_type === 'loyalty_birthday')).toBeTruthy();
     expect(expiryWarn.emails.some((e: any) => e.email_type === 'loyalty_expiry_30d')).toBeTruthy();
 
-    // T = 2026-09-05 -> Minden tétel lejárt -> 0 pont, DE a Prémium VIP szint VÁLTOZATLAN MARAD!
-    await devCall(request, { action: 'set_time', isoDate: '2026-09-05T08:00:00Z' });
+    // T = 2026-09-09 -> Minden tétel lejárt -> 0 pont, DE a Prémium VIP szint VÁLTOZATLAN MARAD!
+    await devCall(request, { action: 'set_time', isoDate: '2026-09-09T08:00:00Z' });
     await runCron(request);
     const afterExpire = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
     expect(afterExpire.user.points_balance).toBe(0);
@@ -525,6 +528,11 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
       expect(stBks.some((b: any) => b.status === 'confirmed')).toBeTruthy();
       expect(stBks.some((b: any) => b.status === 'completed')).toBeTruthy();
     }
+    // Dióda lézer NE szerepeljen a demo confirmed foglalások között!
+    const hasConfirmedLaser = (allBkRes.bookings || [])
+      .filter((b: any) => b.status === 'confirmed')
+      .some((b: any) => (b.items || []).some((it: any) => String(it.service_id || '').includes('dioda')));
+    expect(hasConfirmedLaser).toBeFalsy();
 
     // "Bogi" keresés -> HTTP 200 és megtalálja Nagy Boglárkát!
     const bogiRes = await request.get('/api/admin/points?q=Bogi');

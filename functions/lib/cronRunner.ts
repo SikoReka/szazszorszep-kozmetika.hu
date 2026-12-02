@@ -1,6 +1,6 @@
 // functions/lib/cronRunner.ts
 // Automatizált napi karbantartó Cron:
-// 1. Születésnapi +500 pont (születésnap hónapjában, 60 napos lejárattal) + e-mail
+// 1. Születésnapi +500 pont (pontosan a születésnapon MM-DD egyezéskor, 60 napos lejárattal) + e-mail
 // 2. 30 nappal a pontok lejárata előtt emlékeztető e-mail (point_lots alapján)
 // 3. Lejárt pont-tételek törlése (szint CSÖKKENTÉSE NÉLKÜL!)
 // 4. Foglalási emlékeztetők (2 hét, 1 hét, aznap)
@@ -24,7 +24,7 @@ export async function runScheduledTasks(db: D1Database, env: Env): Promise<CronS
   const now = await getCurrentDate(db, env);
   const todayIso = formatDateISO(now);
   const currentYear = now.getUTCFullYear();
-  const currentMonth = todayIso.slice(5, 7); // 'MM'
+  const todayMMDD = todayIso.slice(5, 10); // 'MM-DD'
 
   const summary: CronSummary = {
     simulatedDate: todayIso,
@@ -34,15 +34,15 @@ export async function runScheduledTasks(db: D1Database, env: Env): Promise<CronS
     bookingRemindersSent: 0,
   };
 
-  // --- 1. SZÜLETÉSNAPI +500 PONT A SZÜLETÉSNAP HÓNAPJÁBAN ---
+  // --- 1. SZÜLETÉSNAPI +500 PONT PONTOSAN A SZÜLETÉSNAPON ---
   const bdayUsers = await db
     .prepare(
       `SELECT * FROM users
        WHERE birth_date IS NOT NULL
-         AND substr(birth_date, 6, 2) = ?
+         AND substr(birth_date, 6, 5) = ?
          AND (birthday_bonus_year IS NULL OR birthday_bonus_year < ?)`
     )
-    .bind(currentMonth, currentYear)
+    .bind(todayMMDD, currentYear)
     .all<any>();
 
   for (const u of bdayUsers.results || []) {
