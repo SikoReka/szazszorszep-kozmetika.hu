@@ -13,6 +13,7 @@ import LoyaltyCard from './components/LoyaltyCard';
 import SalonAdmin from './components/SalonAdmin';
 import PrivacyPolicy from './components/PrivacyPolicy';
 import BookingPolicy from './components/BookingPolicy';
+import AdminGuide from './components/AdminGuide';
 import './App.css';
 
 function App() {
@@ -46,6 +47,10 @@ function App() {
 
   if (normalizedPath === '/hazirend' || normalizedPath === '/szabalyzat') {
     return <BookingPolicy />;
+  }
+
+  if (normalizedPath === '/utmutato' || normalizedPath === '/admin-sugo' || normalizedPath === '/kezikonyv') {
+    return <AdminGuide />;
   }
 
   return (

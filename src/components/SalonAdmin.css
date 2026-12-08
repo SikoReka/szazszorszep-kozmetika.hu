@@ -1735,10 +1735,13 @@
     width: 100%;
     justify-content: center;
   }
-  .modal-footer-actions button {
+  .modal-footer-actions button,
+  .modal-footer-actions a {
     flex: 1;
     justify-content: center;
+    text-align: center;
     min-height: 44px;
+    box-sizing: border-box;
   }
   .staff-chip,
   .type-chip {

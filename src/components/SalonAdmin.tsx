@@ -824,7 +824,11 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
           <div className="pin-card">
             <div className="pin-icon-badge"><KeyRound size={26} /></div>
             <h1>Szalon Admin & Szakember Belépés</h1>
-            <p>Válaszd ki a neved és írd be a 4 jegyű PIN kódod. (Teszt PIN: Réka <code>2026</code>, Csilla <code>1111</code>, Vivi <code>2222</code>)</p>
+            <p>
+              {loyaltyBetaOnly
+                ? 'Válaszd ki a neved és írd be a 4 jegyű PIN kódod.'
+                : <>Válaszd ki a neved és írd be a 4 jegyű PIN kódod. (Teszt PIN: Réka <code>2026</code>, Csilla <code>1111</code>, Vivi <code>2222</code>)</>}
+            </p>
 
             {loginError && <div className="status-alert error">{loginError}</div>}
 
@@ -1879,6 +1883,9 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                 </div>
               </div>
               <div className="modal-footer-actions">
+                <a href="/utmutato" className="btn-sm-outline" style={{ textDecoration: 'none' }}>
+                  Teljes Részletes Útmutató
+                </a>
                 <button type="button" className="btn-sm-gold" onClick={() => setShowHelpModal(false)}>Értem, köszönöm!</button>
               </div>
             </div>
