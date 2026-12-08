@@ -415,7 +415,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
 
   test('6. Mobil nézet (390px) – Nulla vízszintes túlcsordulás', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const route of ['/', '/kartya', '/foglalas', '/admin']) {
+    for (const route of ['/', '/kartya', '/foglalas', '/admin', '/utmutato']) {
       await page.goto(route);
       await page.waitForLoadState('networkidle');
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
