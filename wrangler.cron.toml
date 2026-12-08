@@ -1,0 +1,13 @@
+# Cloudflare Cron Worker konfiguráció (dev)
+name = "szazszorszep-cron-dev"
+main = "workers/cron.ts"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# Naponta kétszer: reggel 07:00 UTC (08:00 CET) és éjfél után 00:05 UTC
+crons = ["5 0 * * *", "0 7 * * *"]
+
+[vars]
+APP_ENV = "dev"
+EMAIL_MODE = "sandbox"
+RESEND_FROM_EMAIL = "Százszorszép Kozmetika <ertesito@mail.szazszorszep-kozmetika.hu>"

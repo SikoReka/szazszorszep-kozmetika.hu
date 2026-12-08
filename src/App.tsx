@@ -9,6 +9,8 @@ import Gallery from './components/Gallery';
 import Contact from './components/Contact';
 import Footer from './components/Footer';
 import BookingModal from './components/BookingModal';
+import LoyaltyCard from './components/LoyaltyCard';
+import SalonAdmin from './components/SalonAdmin';
 import PrivacyPolicy from './components/PrivacyPolicy';
 import BookingPolicy from './components/BookingPolicy';
 import './App.css';
@@ -28,6 +30,15 @@ function App() {
   const openBooking = () => setIsBookingOpen(true);
 
   const normalizedPath = currentPath.toLowerCase().replace(/\/+$/, '') || '/';
+
+  // Rejtett béta Hűségprogram útvonalak (a nyilvános főoldal/menü változatlan marad)
+  if (normalizedPath === '/kartya' || normalizedPath === '/klub') {
+    return <LoyaltyCard />;
+  }
+
+  if (normalizedPath === '/szalon-admin' || normalizedPath === '/admin') {
+    return <SalonAdmin loyaltyBetaOnly={true} />;
+  }
 
   if (normalizedPath === '/adatkezeles' || normalizedPath === '/adatvedelem') {
     return <PrivacyPolicy />;
