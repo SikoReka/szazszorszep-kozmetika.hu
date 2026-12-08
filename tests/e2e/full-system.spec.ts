@@ -51,6 +51,15 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     await page.getByRole('button', { name: 'Csatlakozom a Hűségprogramhoz' }).click();
 
     await expect(page.getByTestId('card-points-balance')).toContainText('0 pont');
+    await expect(page.getByTestId('card-qr-section')).toBeVisible();
+
+    // Újratöltés + localStorage törlés után is (365 napos sütivel) automatikusan visszavisz a csippantóhoz!
+    await page.reload();
+    await expect(page.getByTestId('card-qr-section')).toBeVisible();
+    await page.evaluate(() => localStorage.clear());
+    await page.goto('/kartya');
+    await expect(page.getByTestId('card-qr-section')).toBeVisible();
+    await expect(page.getByTestId('card-points-balance')).toContainText('0 pont');
 
     // Üdvözlő e-mail ellenőrzése email_logs-ban
     const emailsRes = await devCall(request, { action: 'inspect_emails', recipientEmail: email });

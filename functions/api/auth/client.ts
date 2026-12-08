@@ -45,7 +45,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   if (!user) {
     return jsonResponse({ authenticated: false, user: null }, 200);
   }
-  return jsonResponse({ authenticated: true, user: formatUserResponse(user) }, 200);
+  const now = await getCurrentDate(env.DB, env);
+  await reconcileUserBalance(env.DB, user.id, formatDateISO(now));
+  const freshUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<any>();
+  return jsonResponse({ authenticated: true, user: formatUserResponse(freshUser || user) }, 200);
 };
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
@@ -148,14 +151,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       const freshUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<any>();
 
       const token = await createSessionToken(
-        { kind: 'client', userId: user.id, phone: normalizedPhone, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 },
+        { kind: 'client', userId: user.id, phone: normalizedPhone, exp: Date.now() + 1000 * 60 * 60 * 24 * 365 },
         env
       );
 
       return jsonResponse(
         { success: true, user: formatUserResponse(freshUser) },
         200,
-        { 'Set-Cookie': buildSessionCookie(CLIENT_COOKIE_NAME, token, 60 * 60 * 24 * 30, isSecure) }
+        { 'Set-Cookie': buildSessionCookie(CLIENT_COOKIE_NAME, token, 60 * 60 * 24 * 365, isSecure) }
       );
     }
 
@@ -230,7 +233,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
       const freshUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<any>();
       const token = await createSessionToken(
-        { kind: 'client', userId: id, phone: normalizedPhone, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 },
+        { kind: 'client', userId: id, phone: normalizedPhone, exp: Date.now() + 1000 * 60 * 60 * 24 * 365 },
         env
       );
 
@@ -241,7 +244,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
           user: formatUserResponse(freshUser),
         },
         201,
-        { 'Set-Cookie': buildSessionCookie(CLIENT_COOKIE_NAME, token, 60 * 60 * 24 * 30, isSecure) }
+        { 'Set-Cookie': buildSessionCookie(CLIENT_COOKIE_NAME, token, 60 * 60 * 24 * 365, isSecure) }
       );
     }
 

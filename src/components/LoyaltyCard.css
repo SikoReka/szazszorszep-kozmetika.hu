@@ -1160,3 +1160,49 @@
   padding-top: 10px;
   border-top: 1px dashed #e2e8f0;
 }
+
+
+/* Telefon megjegyzés & In-app / Kezdőképernyő tippek */
+.remembered-phone-hint {
+  width: 100%;
+  box-sizing: border-box;
+  background: #fdf8ea;
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  color: #714921;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+.inapp-browser-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  padding: 10px 12px;
+  border-radius: 14px;
+}
+
+.inapp-browser-tip svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.qr-homescreen-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: #7d6b5d;
+  background: #faf9f6;
+  border: 1px solid #e7ddd0;
+  padding: 6px 12px;
+  border-radius: 999px;
+}

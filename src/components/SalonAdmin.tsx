@@ -100,15 +100,17 @@ const EMAIL_TYPE_LABELS: Record<string, string> = {
   booking_reminder_day: 'Időpont-emlékeztető (Aznap)',
 };
 
-export const SalonAdmin: React.FC = () => {
+export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBetaOnly = false }) => {
   const [staffOptions, setStaffOptions] = useState<StaffMember[]>([]);
   const [selectedLoginStaff, setSelectedLoginStaff] = useState('reka');
   const [pinInput, setPinInput] = useState('');
   const [session, setSession] = useState<{ staffId: string; name: string; role: 'admin' | 'staff' } | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Egységes 4 fő fül
-  const [activeTab, setActiveTab] = useState<'bookings' | 'loyalty' | 'calendar' | 'salon'>('bookings');
+  // Egységes 4 fő fül (rejtett bétában csak Hűségpult + Szalon & E-mailek látszanak)
+  const [activeTab, setActiveTab] = useState<'bookings' | 'loyalty' | 'calendar' | 'salon'>(
+    loyaltyBetaOnly ? 'loyalty' : 'bookings'
+  );
   const [salonSubTab, setSalonSubTab] = useState<'services' | 'staff' | 'emails'>('services');
 
   // Modern lebegő Toast értesítések + gomb töltési állapot
@@ -317,7 +319,7 @@ export const SalonAdmin: React.FC = () => {
     setSession(null);
     setScannedUser(null);
     setStaffFilter('');
-    setActiveTab('bookings');
+    setActiveTab(loyaltyBetaOnly ? 'loyalty' : 'bookings');
   };
 
   const handleSetupDb = async () => {
@@ -870,20 +872,24 @@ export const SalonAdmin: React.FC = () => {
           </div>
         ) : (
           <div className="admin-dashboard">
-            {/* 4 letisztult fül */}
+            {/* Egységes fülek */}
             <div className="admin-tabs-bar">
-              <button className={activeTab === 'bookings' ? 'active' : ''} onClick={() => setActiveTab('bookings')}>
-                <Calendar size={15} /> Időpontok
-              </button>
+              {!loyaltyBetaOnly && (
+                <button className={activeTab === 'bookings' ? 'active' : ''} onClick={() => setActiveTab('bookings')}>
+                  <Calendar size={15} /> Időpontok
+                </button>
+              )}
               <button className={activeTab === 'loyalty' ? 'active' : ''} onClick={() => setActiveTab('loyalty')}>
                 <Sparkles size={15} /> Hűségpult
               </button>
-              <button className={activeTab === 'calendar' ? 'active' : ''} onClick={() => setActiveTab('calendar')}>
-                <Clock size={15} /> Naptár & Beosztás
-              </button>
+              {!loyaltyBetaOnly && (
+                <button className={activeTab === 'calendar' ? 'active' : ''} onClick={() => setActiveTab('calendar')}>
+                  <Clock size={15} /> Naptár & Beosztás
+                </button>
+              )}
               {session.role === 'admin' && (
                 <button className={activeTab === 'salon' ? 'active' : ''} onClick={() => setActiveTab('salon')}>
-                  <Users size={15} /> Szalon & Üzenetek
+                  <Users size={15} /> {loyaltyBetaOnly ? 'Szalon & E-mailek' : 'Szalon & Üzenetek'}
                 </button>
               )}
             </div>
@@ -1270,7 +1276,10 @@ export const SalonAdmin: React.FC = () => {
                     {scanning && <div id="qr-reader" style={{ width: '100%', marginTop: 10 }} />}
 
                     <div className="recent-guests-strip">
-                      <div className="rg-label">Klubtagok ({filteredRecentGuests.length} fő) — kattints rá a kezeléshez:</div>
+                      <div className="rg-label">
+                        Klubtagok ({filteredRecentGuests.length} fő · Összes aktív pont:{' '}
+                        {recentGuests.reduce((s, g) => s + Number(g.points_balance || 0), 0).toLocaleString('hu-HU')} pt) — kattints rá a kezeléshez:
+                      </div>
                       {filteredRecentGuests.length === 0 ? (
                         <p className="empty-text">Nincs a keresésnek megfelelő vendég.</p>
                       ) : (
@@ -1578,12 +1587,16 @@ export const SalonAdmin: React.FC = () => {
                   </button>
                   {showSystemDrawer && (
                     <div className="system-drawer-body">
-                      <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline" disabled={busyKey === 'demo'}>
-                        ✨ Demo adatok újratöltése (minden szakemberhez)
-                      </button>
-                      <button onClick={() => handleDemoSeed('clear')} className="btn-sm-red" disabled={busyKey === 'demo'}>
-                        <Trash2 size={13} /> Demo adatok törlése
-                      </button>
+                      {!loyaltyBetaOnly && (
+                        <>
+                          <button onClick={() => handleDemoSeed('seed')} className="btn-sm-outline" disabled={busyKey === 'demo'}>
+                            ✨ Demo adatok újratöltése (minden szakemberhez)
+                          </button>
+                          <button onClick={() => handleDemoSeed('clear')} className="btn-sm-red" disabled={busyKey === 'demo'}>
+                            <Trash2 size={13} /> Demo adatok törlése
+                          </button>
+                        </>
+                      )}
                       <button onClick={handleSetupDb} className="btn-sm-outline" disabled={busyKey === 'setup'}>
                         <Database size={13} /> Adatbázis ellenőrzése
                       </button>

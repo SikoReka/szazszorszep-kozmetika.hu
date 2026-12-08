@@ -97,7 +97,7 @@ const Navbar = ({ onOpenBooking }: NavbarProps) => {
             onClick={() => setIsOpen(false)}
           >
             <Sparkles size={16} />
-            <span>{loggedInUser ? `Hűségkártyám (${loggedInUser.stamps} pecsét)` : 'Digitális Hűségkártya (Belépés)'}</span>
+            <span>{loggedInUser ? `Hűségkártyám (${Number(loggedInUser.points_balance ?? loggedInUser.stamps ?? 0).toLocaleString('hu-HU')} pt)` : 'Digitális Hűségkártya (Belépés)'}</span>
           </a>
           <a 
             href="/szalon-admin" 

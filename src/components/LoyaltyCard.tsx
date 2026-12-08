@@ -19,6 +19,7 @@ import {
   History,
   X,
   Clock,
+  Smartphone,
 } from 'lucide-react';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import {
@@ -96,7 +97,13 @@ export const LoyaltyCard: React.FC = () => {
   // Belépési & Regisztrációs mezők
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [nameInput, setNameInput] = useState('');
-  const [phoneInput, setPhoneInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState(() => {
+    try {
+      return localStorage.getItem('szaszszorszep_saved_phone') || '';
+    } catch {
+      return '';
+    }
+  });
   const [emailInput, setEmailInput] = useState('');
   const [birthDateInput, setBirthDateInput] = useState('');
   const [pinInput, setPinInput] = useState('');
@@ -111,11 +118,16 @@ export const LoyaltyCard: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [isInAppBrowser, setIsInAppBrowser] = useState(false);
 
   const persistUser = (u: UserData | null) => {
     setUser(u);
     if (u) {
       localStorage.setItem('szaszszorszep_loyalty_user', JSON.stringify(u));
+      if (u.phone) {
+        localStorage.setItem('szaszszorszep_saved_phone', u.phone);
+        setPhoneInput(u.phone);
+      }
     } else {
       localStorage.removeItem('szaszszorszep_loyalty_user');
     }
@@ -127,15 +139,22 @@ export const LoyaltyCard: React.FC = () => {
         ? `token=${encodeURIComponent(target.token)}`
         : `userId=${encodeURIComponent(target.userId || '')}`;
       const res = await fetch(`/api/card?${q}`);
+      if (res.status === 404) {
+        localStorage.removeItem('szaszszorszep_loyalty_user');
+        setUser(null);
+        return false;
+      }
       const data = await res.json();
       if (res.ok && data.success && data.user) {
         persistUser(data.user);
         setLots(data.lots || []);
         setHistory(data.history || []);
+        return true;
       }
     } catch (err) {
       console.error('Kártya frissítési hiba:', err);
     }
+    return false;
   };
 
   const loadMyBookings = async () => {
@@ -151,15 +170,51 @@ export const LoyaltyCard: React.FC = () => {
   };
 
   useEffect(() => {
+    // PWA start_url -> /kartya hogy főképernyőre mentve egyből a csippantót nyissa
+    let manifestEl = document.querySelector('link[rel="manifest"]');
+    if (!manifestEl) {
+      manifestEl = document.createElement('link');
+      manifestEl.setAttribute('rel', 'manifest');
+      document.head.appendChild(manifestEl);
+    }
+    manifestEl.setAttribute('href', '/kartya-manifest.json');
+
+    const ua = navigator.userAgent || '';
+    if (/FBAN|FBAV|Instagram|Messenger/i.test(ua)) {
+      setIsInAppBrowser(true);
+    }
+
     const params = new URLSearchParams(window.location.search);
     const tokenParam = params.get('token') || params.get('t');
     if (tokenParam) {
       setLoading(true);
       loadCardData({ token: tokenParam }).finally(() => setLoading(false));
-    } else if (user?.id) {
-      loadCardData({ userId: user.id });
-      loadMyBookings();
+      return;
     }
+
+    const restoreSession = async () => {
+      if (user?.id) {
+        const ok = await loadCardData({ userId: user.id });
+        if (ok) {
+          loadMyBookings();
+          return;
+        }
+      }
+      // Ha localStorage üres/lejárt, próbáljuk a 365 napos szerver sütiből automatikusan visszahozni
+      try {
+        const res = await fetch('/api/auth/client');
+        const data = await res.json();
+        if (res.ok && data.authenticated && data.user?.id) {
+          persistUser(data.user);
+          await loadCardData({ userId: data.user.id });
+          loadMyBookings();
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    restoreSession();
   }, []);
 
   const refreshCard = async () => {
@@ -348,6 +403,11 @@ export const LoyaltyCard: React.FC = () => {
             </div>
 
             {error && <div className="loyalty-error-box">{error}</div>}
+            {authMode === 'login' && phoneInput && !error && (
+              <div className="remembered-phone-hint">
+                📱 Megjegyzett telefonszám — csak a 4 jegyű PIN kódod kell!
+              </div>
+            )}
 
             {loading ? (
               <div className="loyalty-loading">Kártya betöltése...</div>
@@ -489,6 +549,19 @@ export const LoyaltyCard: React.FC = () => {
           >
             {infoMsg && <div className="loyalty-info-banner">{infoMsg}</div>}
             {error && <div className="loyalty-error-box">{error}</div>}
+            {isInAppBrowser && (
+              <div className="inapp-browser-tip">
+                <Smartphone size={16} />
+                <span>
+                  Tipp: Nyisd meg <strong>Safariban vagy Chrome-ban</strong> (jobb fenti/alsó menü → Megnyitás böngészőben), és mentsd a Kezdőképernyőre — így telefonod mindig egyből a QR-csippantónál nyitja meg a kártyád!
+                </span>
+              </div>
+            )}
+            {authMode === 'login' && phoneInput && !error && (
+              <div className="remembered-phone-hint">
+                📱 Megjegyzett telefonszám — csak a 4 jegyű PIN kódod kell!
+              </div>
+            )}
 
             {needsProfileCompletion && (
               <form onSubmit={handleProfileComplete} className="profile-complete-box">
@@ -579,6 +652,22 @@ export const LoyaltyCard: React.FC = () => {
               </div>
             </div>
 
+            {/* Azonnali Csippantó QR Kártya szekció (közvetlenül az egyenleg alatt) */}
+            <div className="qr-card-section" data-testid="card-qr-section">
+              <div className="qr-header">
+                <h3>Szalon QR-kódod (Csippantóhoz)</h3>
+                <p>Mutasd fel kezelés után a pultnál — telefonod megjegyzi a kártyád!</p>
+              </div>
+              <div className="qr-wrapper">
+                <QRCodeDisplay value={user.qr_token} size={180} />
+              </div>
+              <div className="qr-token-text">Azonosító: {user.qr_token}</div>
+              <div className="qr-homescreen-tip">
+                <Smartphone size={13} />
+                <span>Tipp: „Hozzáadás a kezdőképernyőhöz” után 1 koppintással mindig itt nyílik meg.</span>
+              </div>
+            </div>
+
             {/* Pontonkénti Lejárati Dátumok (FIFO) */}
             {lots.length > 0 && (
               <div className="card-section-box" data-testid="card-lots-section">
@@ -600,18 +689,6 @@ export const LoyaltyCard: React.FC = () => {
                 </div>
               </div>
             )}
-
-            {/* QR Kártya szekció */}
-            <div className="qr-card-section">
-              <div className="qr-header">
-                <h3>Szalon QR-kódod</h3>
-                <p>Mutasd fel kezelés után, vagy egyeztess telefonszámmal!</p>
-              </div>
-              <div className="qr-wrapper">
-                <QRCodeDisplay value={user.qr_token} size={170} />
-              </div>
-              <div className="qr-token-text">Azonosító: {user.qr_token}</div>
-            </div>
 
             {/* Közelgő saját foglalások */}
             {myBookings.length > 0 && (
