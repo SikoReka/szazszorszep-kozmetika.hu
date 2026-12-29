@@ -146,6 +146,7 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
   const [redeemAmount, setRedeemAmount] = useState('');
   const [redeemServiceId, setRedeemServiceId] = useState('');
   const [showAdjustBox, setShowAdjustBox] = useState(false);
+  const [adjustMode, setAdjustMode] = useState<'add' | 'sub'>('sub');
   const [adjustDelta, setAdjustDelta] = useState('');
   const [adjustNote, setAdjustNote] = useState('');
   const [clientPinView, setClientPinView] = useState<string | null>(null);
@@ -490,6 +491,9 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
 
   const handleAdjustPoints = async () => {
     if (!scannedUser) return;
+    const rawNum = Math.round(Number(adjustDelta || 0));
+    const signedDelta = rawNum < 0 ? rawNum : adjustMode === 'sub' ? -Math.abs(rawNum) : Math.abs(rawNum);
+    if (!signedDelta) return;
     setBusyKey('adjust');
     const res = await fetch('/api/admin/points', {
       method: 'POST',
@@ -497,7 +501,7 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
       body: JSON.stringify({
         action: 'adjust',
         userId: scannedUser.id,
-        delta: Number(adjustDelta || 0),
+        delta: signedDelta,
         note: adjustNote,
       }),
     });
@@ -1191,15 +1195,37 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                       {clientPinView && <code className="pin-reveal-badge">PIN: {clientPinView}</code>}
                     </div>
 
-                    {session.role === 'admin' && showAdjustBox && (
+                    {session.role === 'admin' && showAdjustBox && (() => {
+                      const rawAdj = Math.round(Number(adjustDelta || 0));
+                      const signedAdj = rawAdj < 0 ? rawAdj : adjustMode === 'sub' ? -Math.abs(rawAdj) : Math.abs(rawAdj);
+                      const overDeduct = signedAdj < 0 && Math.abs(signedAdj) > userPts;
+                      const previewBal = userPts + signedAdj;
+                      return (
                       <div className="su-action-box">
                         <h4>Kézi pontkorrekció kötelező indoklással</h4>
+                        <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className={adjustMode === 'sub' ? 'btn-sm-gold' : 'btn-sm-outline'}
+                            onClick={() => setAdjustMode('sub')}
+                          >
+                            − Pont levonás (törlés)
+                          </button>
+                          <button
+                            type="button"
+                            className={adjustMode === 'add' ? 'btn-sm-gold' : 'btn-sm-outline'}
+                            onClick={() => setAdjustMode('add')}
+                          >
+                            + Pont hozzáadás
+                          </button>
+                        </div>
                         <div className="su-labeled-grid">
                           <div className="field-group">
-                            <label>Pontváltozás (+/-)</label>
+                            <label>{adjustMode === 'sub' ? 'Levonandó pont (pt)' : 'Hozzáadandó pont (pt)'}</label>
                             <input
                               type="number"
-                              placeholder="pl. 200 vagy -100"
+                              min={1}
+                              placeholder="pl. 100"
                               value={adjustDelta}
                               onChange={(e) => setAdjustDelta(e.target.value)}
                             />
@@ -1208,7 +1234,7 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                             <label>Kötelező indoklás</label>
                             <input
                               type="text"
-                              placeholder="pl. Elmaradt jóváírás pótlása"
+                              placeholder={adjustMode === 'sub' ? 'pl. Téves jóváírás javítása' : 'pl. Elmaradt jóváírás pótlása'}
                               value={adjustNote}
                               onChange={(e) => setAdjustNote(e.target.value)}
                             />
@@ -1217,33 +1243,55 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                             <button
                               onClick={handleAdjustPoints}
                               className="btn-sm-gold"
-                              disabled={!adjustDelta || !adjustNote.trim() || busyKey === 'adjust'}
+                              disabled={!signedAdj || overDeduct || !adjustNote.trim() || busyKey === 'adjust'}
                             >
-                              Korrekció rögzítése
+                              {adjustMode === 'sub' ? 'Pont levonása' : 'Pont hozzáadása'}
                             </button>
                           </div>
                         </div>
+                        {rawAdj !== 0 && (
+                          <div className={`su-calc-hint ${overDeduct ? 'warn' : 'ok'}`}>
+                            <Info size={14} />
+                            {overDeduct
+                              ? `Nem vonhatsz le többet, mint a meglévő elérhető egyenleg (${userPts.toLocaleString('hu-HU')} pt).`
+                              : `Korrekció után: ${userPts.toLocaleString('hu-HU')} pt → ${previewBal.toLocaleString('hu-HU')} pt`}
+                          </div>
+                        )}
                       </div>
-                    )}
+                      );
+                    })()}
 
                     <div className="su-history">
                       <h4>Ponttörténet</h4>
                       {userHistory.length === 0 ? (
                         <p className="empty-text">Még nincs pontmozgás.</p>
                       ) : (
-                        userHistory.map((h) => (
+                        userHistory.map((h) => {
+                          const alreadyRevoked =
+                            Boolean(h.is_revoked) ||
+                            userHistory.some((x) => x.action === 'REVOKE' && String(x.note || '').includes(`#${h.id} `));
+                          return (
                           <div key={h.id} className="su-hist-row">
                             <span>
                               {h.created_at?.slice(0, 10)} • {h.service_name || h.note}{' '}
-                              (<strong>{h.points_delta >= 0 ? `+${h.points_delta}` : h.points_delta} pt</strong>)
+                              (<strong>{h.points_delta >= 0 ? `+${h.points_delta}` : h.points_delta} pt</strong> • egyenleg: {h.new_points} pt)
                             </span>
                             {h.action === 'EARN' && (
-                              <button onClick={() => handleRevokeLog(h.id)} className="btn-xs-red">
-                                <RotateCcw size={12} /> Sztornó
-                              </button>
+                              alreadyRevoked ? (
+                                <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600 }}>Sztornózva</span>
+                              ) : (
+                                <button
+                                  onClick={() => handleRevokeLog(h.id)}
+                                  className="btn-xs-red"
+                                  disabled={busyKey === `revoke_${h.id}`}
+                                >
+                                  <RotateCcw size={12} /> {busyKey === `revoke_${h.id}` ? '...' : 'Sztornó'}
+                                </button>
+                              )
                             )}
                           </div>
-                        ))
+                          );
+                        })
                       )}
                     </div>
                   </div>
