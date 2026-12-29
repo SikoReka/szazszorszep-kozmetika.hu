@@ -317,7 +317,7 @@ export async function redeemPointsFIFO(
       input.serviceId || null,
       input.serviceName,
       input.bookingId || null,
-      `FIFO beváltás (-${discountHuf.toLocaleString('hu-HU')} Ft): ${consumedSummary.join(', ')}`,
+      `Pontbeváltás (-${discountHuf.toLocaleString('hu-HU')} Ft, lejárati sorrendben): ${consumedSummary.join(', ')}`,
       todayIso
     )
     .run();

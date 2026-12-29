@@ -1155,7 +1155,7 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                     {/* Aktív FIFO tételek */}
                     {userLots.length > 0 && (
                       <div className="su-history">
-                        <h4>Aktív pontok lejárat szerint (FIFO)</h4>
+                        <h4>Aktív pontok lejárati sorrendben</h4>
                         {userLots.map((l) => (
                           <div key={l.id} className="su-hist-row">
                             <span>{l.source_type === 'BIRTHDAY' ? '🎂 Szülinapi pont' : l.service_name} (lejár: <strong>{l.expires_at}</strong>)</span>

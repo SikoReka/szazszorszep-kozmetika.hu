@@ -536,7 +536,7 @@ export const LoyaltyCard: React.FC = () => {
               </div>
               <div className="benefit-item">
                 <ShieldCheck size={18} />
-                <span>24 hónapos érvényesség • FIFO-elvvel a pontokért</span>
+                <span>24 hónapos érvényesség • A hamarabb lejáró pontok fogynak el először</span>
               </div>
             </div>
           </motion.div>
@@ -666,7 +666,7 @@ export const LoyaltyCard: React.FC = () => {
             {/* Pontonkénti Lejárati Dátumok (FIFO) */}
             {lots.length > 0 && (
               <div className="card-section-box" data-testid="card-lots-section">
-                <h3><Clock size={16} /> Aktív pontok lejárati dátuma (FIFO)</h3>
+                <h3><Clock size={16} /> Aktív pontok lejárati dátuma</h3>
                 <div className="points-history-list">
                   {lots.map((l) => (
                     <div key={l.id} className="points-history-row">
