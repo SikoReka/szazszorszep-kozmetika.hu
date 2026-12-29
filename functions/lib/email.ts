@@ -50,7 +50,7 @@ function wrapLuxuryLayout(preheader: string, title: string, bodyHtml: string, un
           <tr>
             <td style="background:linear-gradient(180deg,#fdfbf7 0%,#ffffff 100%);padding:26px 32px 22px;border-bottom:2px solid #d4af37;text-align:center;">
               <img src="${SALON_URL}/images/email-logo.png" alt="Százszorszép Kozmetika" width="215" style="display:block;margin:0 auto 10px;max-width:215px;height:auto;border:0;" />
-              <div style="font-size:10px;letter-spacing:0.24em;text-transform:uppercase;color:#a68523;font-weight:700;margin-bottom:10px;">MÓRAHALOM • KISVASÚT U. 9.</div>
+              <div style="font-size:10px;letter-spacing:0.24em;text-transform:uppercase;color:#a68523;font-weight:700;margin-bottom:10px;">MÓRAHALOM</div>
               <h1 style="margin:0;font-family:Georgia,serif;font-size:22px;color:#0f172a;font-weight:700;">${title}</h1>
             </td>
           </tr>
@@ -61,7 +61,7 @@ function wrapLuxuryLayout(preheader: string, title: string, bodyHtml: string, un
           </tr>
           <tr>
             <td style="background-color:#faf9f6;padding:20px 32px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b;">
-              <p style="margin:0 0 6px;"><strong>Százszorszép Kozmetika</strong> • 6782 Mórahalom, Kisvasút u. 9.</p>
+              <p style="margin:0 0 6px;"><strong>Százszorszép Kozmetika</strong> • 6782 Mórahalom</p>
               <p style="margin:0;">Telefon: +36 20 391 2199 • <a href="${SALON_URL}" style="color:#a68523;text-decoration:none;">szazszorszep-kozmetika.hu</a></p>
               ${unsubFooter}
             </td>
