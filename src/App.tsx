@@ -4,6 +4,7 @@ import Hero from './components/Hero';
 import About from './components/About';
 import Brands from './components/Brands';
 import Treatments from './components/Treatments';
+import LoyaltySection from './components/LoyaltySection';
 import Testimonials from './components/Testimonials';
 import Gallery from './components/Gallery';
 import Contact from './components/Contact';
@@ -32,7 +33,7 @@ function App() {
 
   const normalizedPath = currentPath.toLowerCase().replace(/\/+$/, '') || '/';
 
-  // Rejtett béta Hűségprogram útvonalak (a nyilvános főoldal/menü változatlan marad)
+  // Hűségprogram és Szalon Admin útvonalak (Setmore foglalás változatlan)
   if (normalizedPath === '/kartya' || normalizedPath === '/klub') {
     return <LoyaltyCard />;
   }
@@ -61,6 +62,7 @@ function App() {
         <About />
         <Brands />
         <Treatments onOpenBooking={openBooking} />
+        <LoyaltySection />
         <Testimonials />
         <Gallery />
         <Contact onOpenBooking={openBooking} />

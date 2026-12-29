@@ -99,6 +99,11 @@
   flex-shrink: 0;
 }
 
+.footer-legal-link.highlight-gold {
+  color: #714921;
+  font-weight: 600;
+}
+
 .footer-impresszum-col {
   display: flex;
   flex-direction: column;

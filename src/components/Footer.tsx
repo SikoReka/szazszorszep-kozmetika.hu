@@ -35,11 +35,12 @@ const Footer = () => {
             <li><a href="/#about">Munkatársaink</a></li>
             <li><a href="/#brands">Márkáink</a></li>
             <li><a href="/#treatments">Kezelések</a></li>
+            <li><a href="/#loyalty">Hűségprogram</a></li>
             <li><a href="/#contact">Kapcsolat</a></li>
           </ul>
         </div>
 
-        {/* 3. Szabályzatok Column */}
+        {/* 3. Szabályzatok & Kártya Column */}
         <div className="footer-links-col">
           <h4 className="footer-title">Szabályzatok</h4>
           <ul>
@@ -53,6 +54,16 @@ const Footer = () => {
               <a href="/hazirend" className="footer-legal-link">
                 <ShieldCheck size={14} className="legal-icon" />
                 <span>Házirend & Foglalási Szabályzat</span>
+              </a>
+            </li>
+            <li>
+              <a href="/kartya" className="footer-legal-link highlight-gold">
+                <span>Digitális Hűségkártya</span>
+              </a>
+            </li>
+            <li>
+              <a href="/szalon-admin" className="staff-login-link">
+                <span>Munkatársi Belépés 🔒</span>
               </a>
             </li>
           </ul>
