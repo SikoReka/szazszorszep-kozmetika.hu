@@ -557,11 +557,6 @@ export const LoyaltyCard: React.FC = () => {
                 </span>
               </div>
             )}
-            {authMode === 'login' && phoneInput && !error && (
-              <div className="remembered-phone-hint">
-                📱 Megjegyzett telefonszám — csak a 4 jegyű PIN kódod kell!
-              </div>
-            )}
 
             {needsProfileCompletion && (
               <form onSubmit={handleProfileComplete} className="profile-complete-box">

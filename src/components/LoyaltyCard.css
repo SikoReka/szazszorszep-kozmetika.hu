@@ -1206,3 +1206,177 @@
   padding: 6px 12px;
   border-radius: 999px;
 }
+
+/* ============================================================
+   Hiányzó Digitális Kártya, Fejléc, Avatar & Gomb Stílusok
+   ============================================================ */
+.loyalty-crown-badge {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.16), rgba(229, 192, 123, 0.3));
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8c6d1f;
+}
+
+.gold-icon {
+  color: #b89158;
+}
+
+.loyalty-title {
+  font-family: var(--font-heading, 'Playfair Display', serif);
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: #4a3525;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.loyalty-subtitle {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: #6d5b4d;
+  margin: 0;
+}
+
+.loyalty-error-box {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 0.85rem;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 14px;
+  padding: 11px 14px;
+  line-height: 1.4;
+  text-align: left;
+  font-weight: 600;
+}
+
+.loyalty-loading {
+  padding: 20px;
+  color: #7d6b5d;
+  font-size: 0.9rem;
+}
+
+.loyalty-dashboard {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.digital-card {
+  width: 100%;
+  box-sizing: border-box;
+  background: linear-gradient(145deg, #ffffff 0%, #faf6f0 100%);
+  border-radius: 24px;
+  padding: 22px 18px;
+  border: 1.5px solid rgba(212, 175, 55, 0.42);
+  box-shadow: 0 18px 40px rgba(113, 73, 33, 0.11), 0 0 0 1px rgba(255, 255, 255, 0.85) inset;
+  position: relative;
+  overflow: hidden;
+}
+
+.card-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(190, 150, 109, 0.2);
+}
+
+.brand-badge-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #714921;
+}
+
+.card-user-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.card-avatar-fallback {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #714921 0%, #b89158 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-heading, 'Playfair Display', serif);
+  font-size: 1.3rem;
+  font-weight: 700;
+  border: 2px solid #d4af37;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(113, 73, 33, 0.18);
+}
+
+.card-user-name {
+  font-family: var(--font-heading, 'Playfair Display', serif);
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #2c241d;
+  line-height: 1.25;
+}
+
+.card-user-sub {
+  font-size: 0.8rem;
+  color: #7d6b5d;
+  margin-top: 2px;
+}
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  min-height: 40px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(190, 150, 109, 0.4);
+  color: #714921;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.refresh-btn:hover:not(:disabled),
+.rules-open-btn:hover {
+  background: #fdf8ea;
+  border-color: #d4af37;
+}
+
+.rules-open-btn {
+  min-height: 40px;
+  padding: 9px 16px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.spin-anim {
+  animation: spin 1s linear infinite;
+}
+
+.perks-ul li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.45;
+}
