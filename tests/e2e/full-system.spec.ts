@@ -223,6 +223,50 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     });
     expect(adjOk.ok()).toBeTruthy();
     expect((await adjOk.json()).user.points_balance).toBe(399);
+
+    // Lejárt tétel + túlvonás védelem + negatív korrekció (lifetime is szinkronban csökken!)
+    await devCall(request, {
+      action: 'add_lot',
+      userId,
+      sourceType: 'TREATMENT',
+      points: 900,
+      earnedAt: '2024-01-01',
+      expiresAt: '2025-01-01',
+      serviceName: 'Régi lejárt tétel',
+    });
+    const overDeduct = await request.post('/api/admin/points', {
+      data: { action: 'adjust', userId, delta: -1000, note: 'Túl sok' },
+    });
+    expect(overDeduct.status()).toBe(400);
+
+    const subOk = await request.post('/api/admin/points', {
+      data: { action: 'adjust', userId, delta: -50, note: 'Korrekció visszavonás' },
+    });
+    expect(subOk.ok()).toBeTruthy();
+    const subUser = (await subOk.json()).user;
+    expect(subUser.points_balance).toBe(349);
+
+    // Pontjóváírás + egyszeri Sztornó + dupla Sztornó tiltása
+    const earnToRevoke = await request.post('/api/admin/points', {
+      data: { action: 'earn', userId, serviceId: 'szazszorszep-ritual', paidAmount: 19900 },
+    });
+    expect(earnToRevoke.ok()).toBeTruthy();
+    const afterEarn = await (await request.get(`/api/admin/points?q=${encodeURIComponent(email)}`)).json();
+    const latestEarnLog = afterEarn.history.find((h: any) => h.action === 'EARN' && h.points_delta === 199);
+    expect(latestEarnLog).toBeTruthy();
+    const lifetimeBeforeRevoke = afterEarn.user.lifetime_earned_points;
+
+    const rev1 = await request.post('/api/admin/points', { data: { action: 'revoke', logId: latestEarnLog.id } });
+    expect(rev1.ok()).toBeTruthy();
+    const rev1Data = await rev1.json();
+    expect(rev1Data.user.points_balance).toBe(349);
+    expect(rev1Data.user.lifetime_earned_points).toBe(lifetimeBeforeRevoke - 199);
+
+    const rev2 = await request.post('/api/admin/points', { data: { action: 'revoke', logId: latestEarnLog.id } });
+    expect(rev2.status()).toBe(400);
+
+    const afterRevoke = await (await request.get(`/api/admin/points?q=${encodeURIComponent(email)}`)).json();
+    expect(afterRevoke.history.find((h: any) => h.id === latestEarnLog.id)?.is_revoked).toBe(true);
   });
 
   test('3. Online Foglaló UI Flow + Ütközés (EMS vs Masszázs) + Ünnepnap + 60 napos korlát', async ({ page, request }) => {
