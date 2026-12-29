@@ -69,20 +69,30 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   await reconcileUserBalance(env.DB, user.id, todayIso);
   const freshUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<any>();
 
-  const [history, lots] = await Promise.all([
+  const [history, lots, revokeRows] = await Promise.all([
     env.DB.prepare('SELECT * FROM points_log WHERE user_id = ? ORDER BY id DESC LIMIT 30').bind(user.id).all(),
     env.DB.prepare(
       'SELECT * FROM point_lots WHERE user_id = ? AND remaining_points > 0 AND expires_at >= ? ORDER BY expires_at ASC, id ASC'
     )
       .bind(user.id, todayIso)
       .all(),
+    env.DB.prepare("SELECT note FROM points_log WHERE user_id = ? AND action = 'REVOKE'").bind(user.id).all(),
   ]);
+
+  const revokedIds = new Set<number>();
+  for (const r of (revokeRows.results || []) as any[]) {
+    const m = String(r.note || '').match(/#(\d+)\b/);
+    if (m) revokedIds.add(Number(m[1]));
+  }
 
   return jsonResponse({
     success: true,
     user: enrichUser(freshUser),
     lots: lots.results || [],
-    history: history.results || [],
+    history: (history.results || []).map((h: any) => ({
+      ...h,
+      is_revoked: revokedIds.has(Number(h.id)),
+    })),
   });
 };
 
@@ -192,6 +202,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       if (!user) return jsonResponse({ error: 'Vendég nem található.' }, 404);
 
       const prevBal = await reconcileUserBalance(dbOrEnv(env), user.id, todayIso);
+      if (adjDelta < 0 && Math.abs(adjDelta) > prevBal) {
+        return jsonResponse(
+          { error: `Csak a meglévő elérhető egyenleg (${prevBal.toLocaleString('hu-HU')} pont) erejéig tudsz pontot levonni!` },
+          400
+        );
+      }
+
       if (adjDelta > 0) {
         const exp = addMonthsISO(todayIso, RULES.treatmentPointValidityMonths);
         await env.DB.prepare(
@@ -203,9 +220,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       } else {
         let toSub = Math.abs(adjDelta);
         const lots = await env.DB.prepare(
-          'SELECT id, remaining_points FROM point_lots WHERE user_id = ? AND remaining_points > 0 ORDER BY expires_at ASC, id ASC'
+          'SELECT id, remaining_points FROM point_lots WHERE user_id = ? AND remaining_points > 0 AND expires_at >= ? ORDER BY expires_at ASC, id ASC'
         )
-          .bind(user.id)
+          .bind(user.id, todayIso)
           .all<any>();
         for (const l of lots.results || []) {
           if (toSub <= 0) break;
@@ -218,17 +235,25 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
 
       const newBal = await reconcileUserBalance(env.DB, user.id, todayIso);
+      const actualDelta = newBal - prevBal;
+      const newLifetime = Math.max(0, Number(user.lifetime_earned_points || 0) + actualDelta);
+      const newTier = getTierForLifetimePoints(newLifetime);
+
+      await env.DB.prepare('UPDATE users SET lifetime_earned_points = ?, tier = ?, updated_at = ? WHERE id = ?')
+        .bind(newLifetime, newTier, todayIso, user.id)
+        .run();
+
       await env.DB.prepare(
         `INSERT INTO points_log (user_id, admin_name, action, points_delta, spent_delta, previous_points, new_points, previous_tier, new_tier, note, created_at)
          VALUES (?, ?, 'ADJUST', ?, 0, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(user.id, auth.session.name, adjDelta, prevBal, newBal, user.tier, user.tier, `Admin korrekció: ${reason}`, todayIso)
+        .bind(user.id, auth.session.name, actualDelta, prevBal, newBal, user.tier, newTier, `Admin korrekció: ${reason}`, todayIso)
         .run();
 
       const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<any>();
       return jsonResponse({
         success: true,
-        message: `Pontkorrekció rögzítve (${adjDelta >= 0 ? `+${adjDelta}` : adjDelta} pt).`,
+        message: `Pontkorrekció rögzítve (${actualDelta >= 0 ? `+${actualDelta}` : actualDelta} pt). Új egyenleg: ${newBal.toLocaleString('hu-HU')} pt.`,
         user: enrichUser(updated),
       });
     }
@@ -238,7 +263,16 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       if (!logId) return jsonResponse({ error: 'Hiányzó tranzakció azonosító!' }, 400);
       const origLog = await env.DB.prepare('SELECT * FROM points_log WHERE id = ?').bind(logId).first<any>();
       if (!origLog) return jsonResponse({ error: 'A tranzakció nem található.' }, 404);
-      if (origLog.action === 'REVOKE') return jsonResponse({ error: 'Ez a tétel már sztornózva lett.' }, 400);
+      if (origLog.action !== 'EARN') return jsonResponse({ error: 'Csak jóváírási tétel sztornózható közvetlenül.' }, 400);
+
+      const existingRevoke = await env.DB.prepare(
+        "SELECT id FROM points_log WHERE user_id = ? AND action = 'REVOKE' AND note LIKE ? LIMIT 1"
+      )
+        .bind(origLog.user_id, `Sztornó (#${origLog.id} %`)
+        .first();
+      if (existingRevoke) {
+        return jsonResponse({ error: 'Ez a pontjóváírás már sztornózva lett.' }, 400);
+      }
 
       const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(origLog.user_id).first<any>();
       if (!user) return jsonResponse({ error: 'Vendég nem található.' }, 404);
@@ -248,27 +282,55 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       const oldBal = await reconcileUserBalance(env.DB, user.id, todayIso);
       const deltaPts = Number(origLog.points_delta || 0);
 
+      if (deltaPts > 0 && oldBal < deltaPts) {
+        return jsonResponse(
+          {
+            error: `A jóváírt ${deltaPts.toLocaleString('hu-HU')} pontból a vendég már felhasznált (elérhető egyenleg: ${oldBal.toLocaleString('hu-HU')} pt). Sztornó helyett használd a Kézi pontkorrekciót (-${oldBal} pt)!`,
+          },
+          400
+        );
+      }
+
       if (deltaPts > 0) {
-        // Vonjuk vissza a jóváírt pontot a legfrissebb tételből
         let toTake = deltaPts;
-        const lots = await env.DB.prepare(
-          'SELECT id, remaining_points FROM point_lots WHERE user_id = ? AND remaining_points > 0 ORDER BY id DESC'
+        // Először próbáljuk pontosan az adott jóváíráshoz tartozó ponttételt csökkenteni
+        const exactLot = await env.DB.prepare(
+          `SELECT id, remaining_points FROM point_lots
+           WHERE user_id = ? AND source_type = 'TREATMENT' AND earned_at = ? AND initial_points = ? AND COALESCE(service_name, '') = COALESCE(?, '') AND remaining_points > 0 AND expires_at >= ?
+           ORDER BY id DESC LIMIT 1`
         )
-          .bind(user.id)
-          .all<any>();
-        for (const l of lots.results || []) {
-          if (toTake <= 0) break;
-          const take = Math.min(toTake, Number(l.remaining_points));
+          .bind(user.id, origLog.created_at, deltaPts, origLog.service_name || '', todayIso)
+          .first<any>();
+
+        if (exactLot) {
+          const take = Math.min(toTake, Number(exactLot.remaining_points));
           await env.DB.prepare('UPDATE point_lots SET remaining_points = ? WHERE id = ?')
-            .bind(Number(l.remaining_points) - take, l.id)
+            .bind(Number(exactLot.remaining_points) - take, exactLot.id)
             .run();
           toTake -= take;
+        }
+
+        if (toTake > 0) {
+          const lots = await env.DB.prepare(
+            'SELECT id, remaining_points FROM point_lots WHERE user_id = ? AND remaining_points > 0 AND expires_at >= ? ORDER BY id DESC'
+          )
+            .bind(user.id, todayIso)
+            .all<any>();
+          for (const l of lots.results || []) {
+            if (toTake <= 0) break;
+            const take = Math.min(toTake, Number(l.remaining_points));
+            await env.DB.prepare('UPDATE point_lots SET remaining_points = ? WHERE id = ?')
+              .bind(Number(l.remaining_points) - take, l.id)
+              .run();
+            toTake -= take;
+          }
         }
       }
 
       const newBal = await reconcileUserBalance(env.DB, user.id, todayIso);
+      const actualDelta = newBal - oldBal;
       const newSpent = Math.max(0, Number(user.total_spent || 0) - Number(origLog.spent_delta || 0));
-      const newLifetime = Math.max(0, Number(user.lifetime_earned_points || 0) - Math.max(0, deltaPts));
+      const newLifetime = Math.max(0, Number(user.lifetime_earned_points || 0) - Math.max(0, -actualDelta));
       const newTier = getTierForLifetimePoints(newLifetime);
 
       await env.DB.prepare('UPDATE users SET total_spent = ?, lifetime_earned_points = ?, tier = ?, updated_at = ? WHERE id = ?')
@@ -282,7 +344,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         .bind(
           user.id,
           auth.session.name,
-          -deltaPts,
+          actualDelta,
           -Number(origLog.spent_delta || 0),
           oldBal,
           newBal,
@@ -296,7 +358,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         .run();
 
       const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<any>();
-      return jsonResponse({ success: true, message: 'A pontjóváírás sikeresen sztornózva lett.', user: enrichUser(updated) });
+      return jsonResponse({
+        success: true,
+        message: `A pontjóváírás (${Math.abs(actualDelta)} pt) sikeresen sztornózva lett. Új egyenleg: ${newBal.toLocaleString('hu-HU')} pt.`,
+        user: enrichUser(updated),
+      });
     }
 
     return jsonResponse({ error: 'Ismeretlen művelet.' }, 400);
