@@ -102,11 +102,11 @@ export const CLUB_RULES_SECTIONS = [
   },
   {
     roman: '2.',
-    title: 'Pontok beváltása (FIFO-elv)',
+    title: 'Pontok beváltása (lejárati sorrendben)',
     bullets: [
       'A pontok beváltása minimum 10 000 Ft értékű jogosult kozmetikai kezelés esetén lehetséges.',
       'Egy kezelésnél a pontokból adott kedvezmény legfeljebb az adott kezelés árának 50%-a lehet.',
-      'Beváltáskor a legrégebben lejáró pontokat használja fel először a rendszer (FIFO-elv).',
+      'Beváltáskor a legrégebben lejáró pontokat használja fel először a rendszer.',
       'Más kuponnal vagy akciós kedvezménnyel nem vonható össze; készpénzre nem váltható, át nem ruházható.',
     ],
   },

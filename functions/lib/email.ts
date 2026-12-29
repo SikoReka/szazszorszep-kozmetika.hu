@@ -48,8 +48,9 @@ function wrapLuxuryLayout(preheader: string, title: string, bodyHtml: string, un
       <td align="center">
         <table width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(15,23,42,0.04);">
           <tr>
-            <td style="background:linear-gradient(135deg,#ffffff 0%,#fdfbf7 100%);padding:28px 32px;border-bottom:2px solid #d4af37;text-align:center;">
-              <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:#a68523;font-weight:700;margin-bottom:6px;">SZÁZSZORSZÉP KOZMETIKA • MÓRAHALOM</div>
+            <td style="background:linear-gradient(180deg,#fdfbf7 0%,#ffffff 100%);padding:26px 32px 22px;border-bottom:2px solid #d4af37;text-align:center;">
+              <img src="${SALON_URL}/images/email-logo.png" alt="Százszorszép Kozmetika" width="215" style="display:block;margin:0 auto 10px;max-width:215px;height:auto;border:0;" />
+              <div style="font-size:10px;letter-spacing:0.24em;text-transform:uppercase;color:#a68523;font-weight:700;margin-bottom:10px;">MÓRAHALOM • KISVASÚT U. 9.</div>
               <h1 style="margin:0;font-family:Georgia,serif;font-size:22px;color:#0f172a;font-weight:700;">${title}</h1>
             </td>
           </tr>
@@ -89,7 +90,7 @@ export const EmailTemplates = {
           <li><strong>Pontgyűjtés:</strong> Minden <strong>100 Ft</strong> jogosult kozmetikai kezelés után <strong>1 gyűjtőpont</strong> jár.</li>
           <li><strong>Beváltás:</strong> <strong>1 pont = 5 Ft kedvezmény</strong> (legalább 10 000 Ft-os kezelésnél, max. a kezelés árának 50%-áig).</li>
           <li><strong>Születésnapi meglepetés:</strong> Születésnapodon <strong>500 ajándékponttal</strong> (2 500 Ft) kedveskedünk (60 napig érvényes).</li>
-          <li><strong>Érvényesség:</strong> Kezelési pontjaid <strong>24 hónapig</strong> érvényesek (FIFO-elvvel mindig a legrégebbieket használjuk fel először).</li>
+          <li><strong>Érvényesség:</strong> Kezelési pontjaid <strong>24 hónapig</strong> érvényesek (beváltáskor mindig a hamarabb lejáró pontokat használjuk fel először).</li>
           <li><strong>Szintek:</strong> Alap (0–1 999 pt), Arany (2 000–4 999 pt) és Prémium VIP (5 000+ pt) — a már elért szinted sosem vész el!</li>
         </ul>
       </div>
