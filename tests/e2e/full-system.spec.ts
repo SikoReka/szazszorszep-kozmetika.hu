@@ -267,6 +267,23 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
 
     const afterRevoke = await (await request.get(`/api/admin/points?q=${encodeURIComponent(email)}`)).json();
     expect(afterRevoke.history.find((h: any) => h.id === latestEarnLog.id)?.is_revoked).toBe(true);
+
+    // Elrontott vendég e-mail / telefon javítása adminból (+ ütközés ellenőrzés)
+    const fixedEmail = `${PREFIX}bogi.javitott@example.com`;
+    const updOk = await request.post('/api/admin/points', {
+      data: {
+        action: 'update_client',
+        userId,
+        name: `${PREFIX}Bogi Javított`,
+        phone: '+36301119902',
+        email: fixedEmail,
+        birthDate: '1990-02-10',
+      },
+    });
+    expect(updOk.ok()).toBeTruthy();
+    const updData = await updOk.json();
+    expect(updData.user.email).toBe(fixedEmail);
+    expect(updData.user.name).toBe(`${PREFIX}Bogi Javított`);
   });
 
   test('3. Online Foglaló UI Flow + Ütközés (EMS vs Masszázs) + Ünnepnap + 60 napos korlát', async ({ page, request }) => {
