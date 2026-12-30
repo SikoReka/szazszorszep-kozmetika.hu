@@ -160,6 +160,14 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
   const [newGuestPin, setNewGuestPin] = useState('1234');
   const [newGuestMarketing, setNewGuestMarketing] = useState(false);
 
+  // Vendég adatok (e-mail, telefon, név, szülinap) szerkesztő modal
+  const [showEditGuestModal, setShowEditGuestModal] = useState(false);
+  const [editGuestName, setEditGuestName] = useState('');
+  const [editGuestPhone, setEditGuestPhone] = useState('');
+  const [editGuestEmail, setEditGuestEmail] = useState('');
+  const [editGuestBirth, setEditGuestBirth] = useState('');
+  const [editResendWelcome, setEditResendWelcome] = useState(false);
+
   // Naptár & Beosztás (egyesített fül)
   const [calStaffId, setCalStaffId] = useState('reka');
   const [scheduleDraft, setScheduleDraft] = useState<Array<{ day_of_week: number; start_time: string; end_time: string; active: boolean }>>([]);
@@ -565,6 +573,45 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
       loadAdminWorkspace();
     } else {
       pushToast('error', data.error || 'Nem sikerült létrehozni a kártyát.');
+    }
+  };
+
+  const openEditGuestModal = () => {
+    if (!scannedUser) return;
+    setEditGuestName(scannedUser.name || '');
+    setEditGuestPhone(scannedUser.phone || '');
+    setEditGuestEmail(scannedUser.email || '');
+    setEditGuestBirth(scannedUser.birth_date || '');
+    setEditResendWelcome(false);
+    setShowEditGuestModal(true);
+  };
+
+  const handleUpdateGuest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scannedUser) return;
+    setBusyKey('update_guest');
+    const res = await fetch('/api/admin/points', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_client',
+        userId: scannedUser.id,
+        name: editGuestName,
+        phone: editGuestPhone,
+        email: editGuestEmail,
+        birthDate: editGuestBirth || null,
+        resendWelcome: editResendWelcome,
+      }),
+    });
+    const data = await res.json();
+    setBusyKey(null);
+    if (res.ok && data.success) {
+      pushToast('success', data.message || 'Vendég adatai frissítve!');
+      setShowEditGuestModal(false);
+      lookupGuest(data.user?.qr_token || scannedUser.qr_token);
+      loadAdminWorkspace();
+    } else {
+      pushToast('error', data.error || 'Nem sikerült menteni az adatokat.');
     }
   };
 
@@ -1180,6 +1227,14 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                       <button
                         type="button"
                         className="btn-sm-outline"
+                        onClick={openEditGuestModal}
+                        data-testid="edit-client-btn"
+                      >
+                        <Pencil size={13} /> Adatok szerkesztése
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-sm-outline"
                         onClick={async () => {
                           const r = await fetch('/api/admin/client-pin', {
                             method: 'POST',
@@ -1769,6 +1824,48 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                 <button type="button" className="btn-sm-outline" onClick={() => setShowAddGuestModal(false)}>Mégse</button>
                 <button type="submit" className="btn-sm-gold" disabled={busyKey === 'create_guest'}>
                   {busyKey === 'create_guest' ? 'Létrehozás...' : 'Hűségkártya létrehozása'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: VENDÉG ADATOK SZERKESZTÉSE ==================== */}
+      {showEditGuestModal && scannedUser && (
+        <div className="admin-email-modal-overlay" onClick={() => setShowEditGuestModal(false)}>
+          <div className="admin-form-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="admin-email-modal-head">
+              <strong>Vendég adatainak szerkesztése</strong>
+              <button onClick={() => setShowEditGuestModal(false)} className="btn-sm-outline"><X size={15} /></button>
+            </div>
+            <form onSubmit={handleUpdateGuest} className="modal-form-body">
+              <div className="labeled-form-grid">
+                <div className="field-group">
+                  <label>Vendég teljes neve *</label>
+                  <input value={editGuestName} onChange={(e) => setEditGuestName(e.target.value)} required />
+                </div>
+                <div className="field-group">
+                  <label>Telefonszám *</label>
+                  <input value={editGuestPhone} onChange={(e) => setEditGuestPhone(e.target.value)} required />
+                </div>
+                <div className="field-group">
+                  <label>E-mail cím (pontértesítőkhöz) *</label>
+                  <input type="email" value={editGuestEmail} onChange={(e) => setEditGuestEmail(e.target.value)} required />
+                </div>
+                <div className="field-group">
+                  <label>Születési dátum (opcionális)</label>
+                  <input type="date" value={editGuestBirth} onChange={(e) => setEditGuestBirth(e.target.value)} />
+                </div>
+              </div>
+              <label className="wk-day-chk" style={{ marginTop: 4 }}>
+                <input type="checkbox" checked={editResendWelcome} onChange={(e) => setEditResendWelcome(e.target.checked)} />
+                <span>Üdvözlő e-mail újraküldése erre a címre</span>
+              </label>
+              <div className="modal-footer-actions">
+                <button type="button" className="btn-sm-outline" onClick={() => setShowEditGuestModal(false)}>Mégse</button>
+                <button type="submit" className="btn-sm-gold" disabled={busyKey === 'update_guest'} data-testid="save-client-edit-btn">
+                  {busyKey === 'update_guest' ? 'Mentés...' : 'Adatok mentése'}
                 </button>
               </div>
             </form>

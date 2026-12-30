@@ -2,8 +2,9 @@
 // Admin/Szakember Hűségpult: Pontjóváírás (100 Ft = 1 pt), FIFO beváltás (1 pt = 5 Ft), Kézi korrekció indoklással & Sztornó
 
 import { jsonResponse, requireStaff } from '../../lib/auth';
+import { dispatchEmail, EmailTemplates } from '../../lib/email';
 import { TIER_SPECS, getNextTierInfo, getTierForLifetimePoints, RULES } from '../../lib/loyaltyRules';
-import { creditPointsForTreatment, reconcileUserBalance, redeemPointsFIFO } from '../../lib/loyaltyService';
+import { creditBirthdayBonusIfEligible, creditPointsForTreatment, reconcileUserBalance, redeemPointsFIFO } from '../../lib/loyaltyService';
 import { addMonthsISO, formatDateISO, getCurrentDate } from '../../lib/time';
 import type { Env, TierKey } from '../../lib/types';
 
@@ -362,6 +363,80 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         success: true,
         message: `A pontjóváírás (${Math.abs(actualDelta)} pt) sikeresen sztornózva lett. Új egyenleg: ${newBal.toLocaleString('hu-HU')} pt.`,
         user: enrichUser(updated),
+      });
+    }
+
+    // Vendég alapadatainak (név, telefon, e-mail, szülinap) szerkesztése
+    if (action === 'update_client') {
+      const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<any>();
+      if (!user) return jsonResponse({ error: 'Vendég nem található.' }, 404);
+
+      const cleanName = String(body.name ?? user.name ?? '').trim();
+      const normalizedPhone = String(body.phone ?? user.phone ?? '').replace(/[^\d+]/g, '').trim();
+      const cleanEmail = String(body.email ?? user.email ?? '').trim().toLowerCase();
+      const rawBirth = body.birthDate !== undefined ? body.birthDate : body.birth_date;
+      const bday = rawBirth !== undefined ? (String(rawBirth || '').trim() || null) : (user.birth_date || null);
+
+      if (cleanName.length < 2) {
+        return jsonResponse({ error: 'Add meg a vendég teljes nevét!' }, 400);
+      }
+      if (normalizedPhone.length < 8) {
+        return jsonResponse({ error: 'Adj meg egy érvényes telefonszámot (pl. 06 30 123 4567)!' }, 400);
+      }
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return jsonResponse({ error: 'Adj meg egy érvényes e-mail címet!' }, 400);
+      }
+      if (bday && !/^\d{4}-\d{2}-\d{2}$/.test(bday)) {
+        return jsonResponse({ error: 'A születési dátum formátuma ÉÉÉÉ-HH-NN legyen!' }, 400);
+      }
+
+      const conflict = await env.DB.prepare(
+        `SELECT id, name FROM users
+         WHERE id != ? AND (phone = ? OR REPLACE(phone, ' ', '') = ? OR LOWER(email) = LOWER(?))
+         LIMIT 1`
+      )
+        .bind(user.id, normalizedPhone, normalizedPhone, cleanEmail)
+        .first<any>();
+      if (conflict) {
+        return jsonResponse(
+          { error: `Ez a telefonszám vagy e-mail cím már egy másik vendéghez tartozik (${conflict.name}).` },
+          409
+        );
+      }
+
+      const now = await getCurrentDate(env.DB, env);
+      const todayIso = formatDateISO(now);
+
+      await env.DB.prepare(
+        `UPDATE users SET name = ?, phone = ?, email = ?, birth_date = ?, updated_at = ? WHERE id = ?`
+      )
+        .bind(cleanName, normalizedPhone, cleanEmail, bday, todayIso, user.id)
+        .run();
+
+      const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<any>();
+      if (updated && bday) {
+        await creditBirthdayBonusIfEligible(env.DB, env, updated, todayIso);
+      }
+
+      let emailSent = false;
+      if (body.resendWelcome) {
+        const wTpl = EmailTemplates.loyaltyWelcome(cleanName);
+        await dispatchEmail(dbOrEnv(env), env, {
+          to: cleanEmail,
+          userId: user.id,
+          emailType: 'loyalty_welcome',
+          subject: wTpl.subject,
+          html: wTpl.html,
+          isMarketing: false,
+        });
+        emailSent = true;
+      }
+
+      const reloaded = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<any>();
+      return jsonResponse({
+        success: true,
+        message: `${cleanName} adatai frissítve${emailSent ? ' (üdvözlő e-mail elküldve)' : ''}!`,
+        user: enrichUser(reloaded || updated),
       });
     }
 
