@@ -6,6 +6,7 @@
 name = "szazszorszep-cron"
 main = "workers/cron.ts"
 compatibility_date = "2026-01-01"
+account_id = "2d21c6133b759484704b1928e7e6fe42"
 
 [triggers]
 # Éjfél után (00:05 UTC = télen 01:05 / nyáron 02:05 CET/CEST) és reggel (07:00 UTC = 08:00/09:00)
@@ -14,7 +15,7 @@ crons = ["5 0 * * *", "0 7 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "szazszorszep-db"
-database_id = "REPLACE_WITH_SZAZSZORSZEP_DB_UUID"
+database_id = "36d46a9b-87bc-4e3c-91cd-593d9747304b"
 
 [vars]
 APP_ENV = "production"
