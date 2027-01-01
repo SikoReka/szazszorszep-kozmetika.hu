@@ -75,6 +75,7 @@ interface MyBookingItem {
   end_time: string;
   total_price: number;
   status: string;
+  can_cancel_online?: boolean;
   staff_name?: string;
   items?: Array<{ service_name: string }>;
 }
@@ -314,12 +315,19 @@ export const LoyaltyCard: React.FC = () => {
 
   const handleCancelBooking = async (bookingId: string) => {
     if (!window.confirm('Biztosan lemondod ezt a foglalást?')) return;
+    setError(null);
     const res = await fetch('/api/booking/my', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'cancel', bookingId }),
     });
-    if (res.ok) loadMyBookings();
+    const data = await res.json();
+    if (res.ok) {
+      setInfoMsg(data.message || 'Foglalásod lemondva.');
+      loadMyBookings();
+    } else {
+      setError(data.error || 'A foglalás nem mondható le online.');
+    }
   };
 
   const handleLogout = async () => {
@@ -700,8 +708,11 @@ export const LoyaltyCard: React.FC = () => {
                       </div>
                       <div className="mini-right">
                         <span className="status-tag">{b.status === 'confirmed' ? 'Aktív' : b.status === 'completed' ? 'Teljesítve' : 'Lemondva'}</span>
-                        {b.status === 'confirmed' && (
+                        {b.status === 'confirmed' && b.can_cancel_online !== false && (
                           <button onClick={() => handleCancelBooking(b.id)} className="mini-cancel-btn">Lemondás</button>
+                        )}
+                        {b.status === 'confirmed' && b.can_cancel_online === false && (
+                          <span className="mini-sub" style={{ fontSize: '0.75rem' }}>24 órán belül telefonon (+36 20 391 2199)</span>
                         )}
                       </div>
                     </div>

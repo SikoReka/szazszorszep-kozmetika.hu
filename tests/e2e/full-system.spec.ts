@@ -655,4 +655,117 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
 
     await request.post('/api/admin/demo-seed', { data: { action: 'clear' } });
   });
+
+  test('9. Élesre kész foglaló: Aznapi 2h puffer (Budapest), 24h lemondás, Szalon értesítő e-mail, Kézi foglalás & Szünet blokkolás', async ({ request }) => {
+    await request.post('/api/auth/staff', { data: { staffId: 'reka', pin: '2026' } });
+
+    // 1) Szalon értesítő e-mail + 120 perces aznapi puffer mentése
+    const setRes = await request.post('/api/admin/schedule', {
+      data: {
+        action: 'save_booking_settings',
+        staffNotifyEmails: 'reka.ertesites@example.com',
+        sameDayLeadMinutes: 120,
+      },
+    });
+    expect(setRes.ok()).toBeTruthy();
+
+    // 2) Aznapi múltbeli + 2 órás puffer teszt (2026-06-01T08:30:00Z = 10:30 Europe/Budapest -> 12:30 előtt nem foglalható)
+    await devCall(request, { action: 'set_time', isoDate: '2026-06-01T08:30:00Z' });
+    const todaySlots = await (await request.post('/api/booking/slots', {
+      data: { date: '2026-06-01', staffId: 'reka', serviceIds: ['bajusz-gyanta'] },
+    })).json();
+    expect(todaySlots.slots).not.toContain('09:00');
+    expect(todaySlots.slots).not.toContain('11:00');
+    expect(todaySlots.slots).not.toContain('12:15');
+    expect(todaySlots.slots).toContain('12:30');
+
+    // 3) Kézi ebédszünet (13:00–14:00) + kézi telefonos foglalás (11:00) 2026-06-04-re
+    const blkRes = await request.post('/api/admin/bookings', {
+      data: {
+        action: 'create_manual',
+        kind: 'block',
+        staffId: 'reka',
+        bookingDate: '2026-06-04',
+        startTime: '13:00',
+        endTime: '14:00',
+        title: 'Ebédszünet',
+      },
+    });
+    expect(blkRes.status()).toBe(201);
+
+    const clashRes = await request.post('/api/admin/bookings', {
+      data: {
+        action: 'create_manual',
+        kind: 'booking',
+        staffId: 'reka',
+        bookingDate: '2026-06-04',
+        startTime: '13:30',
+        serviceIds: ['alap-smink'],
+        guestName: `${PREFIX}Ütköző`,
+        guestPhone: '+36301119919',
+      },
+    });
+    expect(clashRes.status()).toBe(409);
+
+    const jun4Slots = await (await request.post('/api/booking/slots', {
+      data: { date: '2026-06-04', staffId: 'reka', serviceIds: ['alap-smink'] },
+    })).json();
+    expect(jun4Slots.slots).not.toContain('13:00');
+    expect(jun4Slots.slots).not.toContain('13:30');
+
+    // 4) Online foglalás + Szalon értesítő + 24 órás lemondási szabály
+    const guestEmail = `${PREFIX}lemondo@example.com`;
+    const reg = await request.post('/api/auth/client', {
+      data: {
+        action: 'register',
+        name: `${PREFIX}Lili`,
+        phone: '+36301119909',
+        email: guestEmail,
+        pin: '1234',
+        termsAccepted: true,
+        marketingOptIn: false,
+      },
+    });
+    expect(reg.ok()).toBeTruthy();
+
+    // Foglalás 2026-06-05 10:00-ra + szalon értesítő ellenőrzése
+    const bkRes = await request.post('/api/booking/create', {
+      data: {
+        staffId: 'reka',
+        serviceIds: ['bajusz-gyanta'],
+        bookingDate: '2026-06-05',
+        startTime: '10:00',
+        guestName: `${PREFIX}Lili`,
+        guestPhone: '+36301119909',
+        guestEmail,
+        termsAccepted: true,
+      },
+    });
+    expect(bkRes.status()).toBe(201);
+    const bkId = (await bkRes.json()).booking.id;
+
+    const bkEmails = await devCall(request, { action: 'inspect_emails', bookingId: bkId });
+    expect(bkEmails.emails.some((e: any) => e.email_type === 'staff_booking_created' && e.recipient_email === 'reka.ertesites@example.com')).toBeTruthy();
+
+    // Belépés vendégként + időutazás 2026-06-04 12:00-ra (< 24h a 2026-06-05 10:00-hoz!) -> online lemondás TILTOTT (400)
+    await request.post('/api/auth/client', { data: { action: 'login', phone: '+36301119909', pin: '1234' } });
+    await devCall(request, { action: 'set_time', isoDate: '2026-06-04T10:00:00Z' }); // 12:00 Budapest (<22 óra van hátra)
+    const cancelSoon = await request.post('/api/booking/my', { data: { action: 'cancel', bookingId: bkId } });
+    expect(cancelSoon.status()).toBe(400);
+
+    // Vissza 2026-06-01-re (> 24h van hátra) -> online lemondás SIKERES + szalon értesítő e-mail kimegy!
+    await devCall(request, { action: 'set_time', isoDate: '2026-06-01T10:00:00Z' });
+    const cancelOk = await request.post('/api/booking/my', { data: { action: 'cancel', bookingId: bkId } });
+    expect(cancelOk.ok()).toBeTruthy();
+
+    const afterCancelEmails = await devCall(request, { action: 'inspect_emails', bookingId: bkId });
+    expect(afterCancelEmails.emails.some((e: any) => e.email_type === 'staff_booking_cancelled' && e.recipient_email === 'reka.ertesites@example.com')).toBeTruthy();
+
+    // 5) 2027-es ünnepnap (2027-03-15) zárva van idempotens setup után
+    await devCall(request, { action: 'set_time', isoDate: '2027-03-01T09:00:00Z' });
+    const hol2027 = await (await request.post('/api/booking/slots', {
+      data: { date: '2027-03-15', staffId: 'reka', serviceIds: ['bajusz-gyanta'] },
+    })).json();
+    expect(hol2027.dayStatus).toBe('holiday');
+  });
 });

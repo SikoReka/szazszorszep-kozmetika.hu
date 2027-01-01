@@ -6,7 +6,7 @@
 // - Szakember dupla-foglalás tiltás
 // - Kizárási csoport (exclusive_group pl. EMS vs Masszázs ütközés tiltása az egész szalonban!)
 
-import { addDaysISO, formatDateISO, getCurrentDate, getDayOfWeekFromISO, minutesToTime, timeToMinutes } from './time';
+import { addDaysISO, getBudapestParts, getCurrentDate, getDayOfWeekFromISO, minutesToTime, timeToMinutes } from './time';
 import { RULES } from './loyaltyRules';
 import type { Env } from './types';
 
@@ -42,7 +42,8 @@ export async function computeAvailableSlots(
   }
 
   const now = await getCurrentDate(db, env);
-  const todayIso = formatDateISO(now);
+  const bpNow = getBudapestParts(now);
+  const todayIso = bpNow.dateIso;
   const maxDateIso = addDaysISO(todayIso, RULES.maxAdvanceBookingDays);
 
   if (date < todayIso) {
@@ -222,9 +223,25 @@ export async function computeAvailableSlots(
     .filter((b) => b.staff_id === staffId)
     .map((b) => ({ start: timeToMinutes(b.start_time), end: timeToMinutes(b.end_time) }));
 
+  let sameDayLeadMin = 120; // Alapértelmezett: 2 órával korábban lehessen még aznapra foglalni
+  if (date === todayIso) {
+    try {
+      const leadRow = await db
+        .prepare("SELECT value FROM app_settings WHERE key = 'same_day_min_lead_minutes'")
+        .first<{ value: string }>();
+      if (leadRow && leadRow.value !== undefined && !Number.isNaN(Number(leadRow.value))) {
+        sameDayLeadMin = Math.max(0, Number(leadRow.value));
+      }
+    } catch {
+      // Alapértelmezett puffer marad
+    }
+  }
+  const minAllowedStartToday = date === todayIso ? bpNow.minutesOfDay + sameDayLeadMin : -1;
+
   // 5. Idősávok legenerálása 15 perces lépésközzel
   const slots: string[] = [];
   for (let start = workStartMin; start + totalDurationMin <= workEndMin; start += 15) {
+    if (date === todayIso && start < minAllowedStartToday) continue;
     const end = start + totalDurationMin;
 
     // Ütközik-e a szakember saját foglalásával?

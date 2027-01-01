@@ -2,9 +2,11 @@
 // Foglalások kezelése & lezárása: FIFO pontbeváltás után ténylegesen kifizetett összegre számítódik az új gyűjtőpont!
 
 import { jsonResponse, requireStaff } from '../../lib/auth';
+import { dispatchEmail, EmailTemplates } from '../../lib/email';
 import { TIER_SPECS } from '../../lib/loyaltyRules';
 import { creditPointsForTreatment, redeemPointsFIFO } from '../../lib/loyaltyService';
-import { formatDateISO, getCurrentDate } from '../../lib/time';
+import { formatBudapestDateISO, getCurrentDate, minutesToTime, timeToMinutes } from '../../lib/time';
+import { LOYALTY_CONFIG } from '../../../src/shared/loyaltyConfig';
 import type { Env } from '../../lib/types';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -96,6 +98,170 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const body: any = await request.json();
     const { action, bookingId, paidAmount, redeemPoints } = body;
 
+    const now = await getCurrentDate(env.DB, env);
+    const todayIso = formatBudapestDateISO(now);
+
+    // Kézi telefonos / személyes foglalás vagy szünet / idősáv lezárás az Adminból
+    if (action === 'create_manual') {
+      const kind: 'booking' | 'block' = body.kind === 'block' ? 'block' : 'booking';
+      const targetStaffId = auth.session.role === 'admin' ? String(body.staffId || auth.session.staffId) : auth.session.staffId;
+      const bookingDate = String(body.bookingDate || '').trim();
+      const startTime = String(body.startTime || '').trim();
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate) || !/^\d{2}:\d{2}$/.test(startTime)) {
+        return jsonResponse({ error: 'Add meg az érvényes dátumot és kezdési időpontot!' }, 400);
+      }
+
+      const startMin = timeToMinutes(startTime);
+      let endMin = startMin;
+      let totalPrice = 0;
+      let services: any[] = [];
+      let guestName = '';
+      let guestPhone = '-';
+      let guestEmail = '';
+      let userId: string | null = null;
+      let notes: string | null = body.notes ? String(body.notes).trim() : null;
+
+      if (kind === 'block') {
+        const endTimeRaw = String(body.endTime || '').trim();
+        const durMin = Number(body.durationMin || 0);
+        endMin = /^\d{2}:\d{2}$/.test(endTimeRaw) ? timeToMinutes(endTimeRaw) : startMin + (durMin || 60);
+        if (endMin <= startMin) {
+          return jsonResponse({ error: 'A lezárás végének a kezdés után kell lennie!' }, 400);
+        }
+        guestName = String(body.title || 'Szünet / Idősáv lezárva').trim();
+        notes = notes ? `ADMIN_BLOCK: ${notes}` : 'ADMIN_BLOCK';
+      } else {
+        const serviceIds: string[] = Array.isArray(body.serviceIds) ? body.serviceIds : [];
+        if (serviceIds.length === 0) {
+          return jsonResponse({ error: 'Válassz ki legalább egy kezelést!' }, 400);
+        }
+        guestName = String(body.guestName || '').trim();
+        guestPhone = String(body.guestPhone || '').replace(/[^\d+]/g, '').trim();
+        guestEmail = String(body.guestEmail || '').trim().toLowerCase();
+        if (guestName.length < 2 || guestPhone.length < 6) {
+          return jsonResponse({ error: 'Add meg a vendég nevét és telefonszámát!' }, 400);
+        }
+        if (guestEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) {
+          return jsonResponse({ error: 'Érvénytelen vendég e-mail cím formátum!' }, 400);
+        }
+        const placeholders = serviceIds.map(() => '?').join(',');
+        const svcRes = await env.DB.prepare(`SELECT * FROM services WHERE id IN (${placeholders})`).bind(...serviceIds).all<any>();
+        services = svcRes.results || [];
+        if (services.length !== serviceIds.length) {
+          return jsonResponse({ error: 'Egy vagy több kiválasztott kezelés nem található.' }, 400);
+        }
+        const totalDur = services.reduce((acc, s) => acc + Number(s.duration_min), 0);
+        totalPrice = services.reduce((acc, s) => acc + Number(s.price), 0);
+        endMin = startMin + totalDur;
+
+        const matched = await env.DB.prepare(
+          `SELECT id FROM users WHERE phone = ? OR REPLACE(phone, ' ', '') = ? OR (? != '' AND LOWER(email) = LOWER(?)) LIMIT 1`
+        )
+          .bind(guestPhone, guestPhone, guestEmail, guestEmail)
+          .first<{ id: string }>();
+        if (matched) userId = matched.id;
+      }
+
+      const endTime = minutesToTime(endMin);
+      const dayBookingsRes = await env.DB.prepare(
+        `SELECT id, staff_id, start_time, end_time FROM bookings WHERE booking_date = ? AND status IN ('confirmed', 'completed')`
+      )
+        .bind(bookingDate)
+        .all<any>();
+      const dayBookings = dayBookingsRes.results || [];
+      const staffClash = dayBookings.some(
+        (b) => b.staff_id === targetStaffId && startMin < timeToMinutes(b.end_time) && timeToMinutes(b.start_time) < endMin
+      );
+      if (staffClash) {
+        return jsonResponse({ error: 'A kiválasztott szakembernél ebben az idősávban már van másik aktív foglalás/lezárás!' }, 409);
+      }
+
+      const exclGroups = new Set<string>(services.map((s) => s.exclusive_group).filter(Boolean));
+      if (exclGroups.size > 0 && dayBookings.length > 0) {
+        const bIds = dayBookings.map((b) => b.id);
+        const bPlace = bIds.map(() => '?').join(',');
+        const itemRows = await env.DB.prepare(
+          `SELECT booking_id, exclusive_group FROM booking_items WHERE booking_id IN (${bPlace}) AND exclusive_group IS NOT NULL`
+        )
+          .bind(...bIds)
+          .all<any>();
+        const exclSet = new Set((itemRows.results || []).filter((it) => exclGroups.has(it.exclusive_group)).map((it) => it.booking_id));
+        const exclClash = dayBookings.some(
+          (b) => exclSet.has(b.id) && startMin < timeToMinutes(b.end_time) && timeToMinutes(b.start_time) < endMin
+        );
+        if (exclClash) {
+          return jsonResponse({ error: 'Közös kabin/gép (EMS vs. Masszázs) ütközés miatt ebben az órában már van másik kezelés!' }, 409);
+        }
+      }
+
+      const newBookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      await env.DB.prepare(
+        `INSERT INTO bookings (id, user_id, staff_id, guest_name, guest_phone, guest_email, booking_date, start_time, end_time, total_duration_min, total_price, status, terms_accepted_at, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?)`
+      )
+        .bind(
+          newBookingId,
+          userId,
+          targetStaffId,
+          guestName,
+          guestPhone,
+          guestEmail || '',
+          bookingDate,
+          startTime,
+          endTime,
+          endMin - startMin,
+          totalPrice,
+          now.toISOString(),
+          notes,
+          todayIso,
+          todayIso
+        )
+        .run();
+
+      for (const s of services) {
+        await env.DB.prepare(
+          `INSERT INTO booking_items (booking_id, service_id, service_name, duration_min, price, points_eligible, points_redeemable, exclusive_group)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(newBookingId, s.id, s.name, s.duration_min, s.price, s.points_eligible, s.points_redeemable, s.exclusive_group || null)
+          .run();
+      }
+
+      if (kind === 'booking' && guestEmail && body.sendEmail !== false) {
+        const staffRow = await env.DB.prepare('SELECT name FROM staff WHERE id = ?').bind(targetStaffId).first<{ name: string }>();
+        const servicesList = services.map((s) => `${s.name} (${s.duration_min} perc – ${Number(s.price).toLocaleString('hu-HU')} Ft)`);
+        const tpl = EmailTemplates.bookingEmail('confirmation', {
+          guestName,
+          staffName: staffRow?.name || 'Szakemberünk',
+          bookingDate,
+          startTime,
+          endTime,
+          servicesList,
+          totalPrice,
+          googleReviewUrl: LOYALTY_CONFIG.googleReviewUrl,
+        });
+        await dispatchEmail(env.DB, env, {
+          to: guestEmail,
+          userId,
+          bookingId: newBookingId,
+          emailType: 'booking_confirmation',
+          subject: tpl.subject,
+          html: tpl.html,
+          dedupKey: `booking_conf:${newBookingId}`,
+        });
+      }
+
+      return jsonResponse(
+        {
+          success: true,
+          message: kind === 'block' ? `Idősáv lezárva (${bookingDate} ${startTime}–${endTime}).` : `Foglalás rögzítve (${guestName} – ${bookingDate} ${startTime}).`,
+          bookingId: newBookingId,
+        },
+        201
+      );
+    }
+
     if (!bookingId) return jsonResponse({ error: 'Hiányzó bookingId!' }, 400);
 
     const bk = await env.DB.prepare('SELECT * FROM bookings WHERE id = ?').bind(bookingId).first<any>();
@@ -104,9 +270,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     if (auth.session.role !== 'admin' && bk.staff_id !== auth.session.staffId) {
       return jsonResponse({ error: 'Csak a saját foglalásaidat módosíthatod!' }, 403);
     }
-
-    const now = await getCurrentDate(env.DB, env);
-    const todayIso = formatDateISO(now);
 
     if (action === 'cancel' || action === 'no_show') {
       await env.DB.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?')

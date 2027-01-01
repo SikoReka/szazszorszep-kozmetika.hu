@@ -3,8 +3,8 @@
 
 import { getClientSession, jsonResponse } from '../../lib/auth';
 import { computeAvailableSlots } from '../../lib/bookingEngine';
-import { dispatchEmail, EmailTemplates } from '../../lib/email';
-import { formatDateISO, getCurrentDate, minutesToTime, timeToMinutes } from '../../lib/time';
+import { dispatchEmail, EmailTemplates, getSalonNotifyEmails } from '../../lib/email';
+import { formatBudapestDateISO, getCurrentDate, minutesToTime, timeToMinutes } from '../../lib/time';
 import { LOYALTY_CONFIG } from '../../../src/shared/loyaltyConfig';
 import type { Env } from '../../lib/types';
 
@@ -111,7 +111,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     const now = await getCurrentDate(env.DB, env);
-    const todayIso = formatDateISO(now);
+    const todayIso = formatBudapestDateISO(now);
     const endTime = minutesToTime(timeToMinutes(startTime) + slotCheck.totalDurationMin);
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -169,6 +169,32 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       html: tpl.html,
       dedupKey: `booking_conf:${bookingId}`,
     });
+
+    // Szalon / Réka értesítő e-mail új foglalásról (ha van beállított értesítési e-mail)
+    const notifyEmails = await getSalonNotifyEmails(env.DB, env);
+    if (notifyEmails.length > 0) {
+      const staffAlert = EmailTemplates.staffBookingAlert('created', {
+        guestName: String(guestName).trim(),
+        guestPhone: cleanPhone,
+        guestEmail: cleanEmail,
+        staffName: staffRow?.name || 'Szakember',
+        bookingDate,
+        startTime,
+        endTime,
+        servicesList,
+        totalPrice: slotCheck.totalPrice,
+      });
+      for (const toAddr of notifyEmails) {
+        await dispatchEmail(env.DB, env, {
+          to: toAddr,
+          bookingId,
+          emailType: 'staff_booking_created',
+          subject: staffAlert.subject,
+          html: staffAlert.html,
+          dedupKey: `staff_bk_new:${bookingId}:${toAddr}`,
+        });
+      }
+    }
 
     const icsContent = generateIcsContent({
       bookingId,

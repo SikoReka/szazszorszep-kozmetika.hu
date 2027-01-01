@@ -13,7 +13,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
   const isAdmin = auth.session.role === 'admin';
 
-  const [staffRes, svcRes, pairRes, schedRes, ovRes] = await Promise.all([
+  const [staffRes, svcRes, pairRes, schedRes, ovRes, settingRows] = await Promise.all([
     isAdmin
       ? env.DB.prepare('SELECT id, name, role, title, color, active, sort_order FROM staff ORDER BY sort_order ASC').all()
       : env.DB.prepare('SELECT id, name, role, title, color, active, sort_order FROM staff WHERE id = ?').bind(auth.session.staffId).all(),
@@ -23,7 +23,15 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       ? env.DB.prepare('SELECT * FROM staff_weekly_schedules ORDER BY staff_id, day_of_week').all()
       : env.DB.prepare('SELECT * FROM staff_weekly_schedules WHERE staff_id = ? ORDER BY day_of_week').bind(auth.session.staffId).all(),
     env.DB.prepare('SELECT * FROM calendar_overrides ORDER BY override_date ASC').all(),
+    isAdmin
+      ? env.DB.prepare("SELECT key, value FROM app_settings WHERE key IN ('staff_notify_emails', 'same_day_min_lead_minutes')").all()
+      : Promise.resolve({ results: [] }),
   ]);
+
+  const sMap: Record<string, string> = {};
+  for (const r of (settingRows.results || []) as any[]) {
+    sMap[r.key] = r.value;
+  }
 
   return jsonResponse({
     success: true,
@@ -34,6 +42,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     staffServices: pairRes.results || [],
     weeklySchedules: schedRes.results || [],
     overrides: ovRes.results || [],
+    bookingSettings: {
+      staffNotifyEmails: sMap.staff_notify_emails || '',
+      sameDayLeadMinutes: sMap.same_day_min_lead_minutes !== undefined ? Number(sMap.same_day_min_lead_minutes) : 120,
+    },
   });
 };
 
@@ -226,6 +238,27 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
 
       return jsonResponse({ success: true, message: `${name} mentve!`, serviceId });
+    }
+
+    // 5. Foglalási szabályok & szalon értesítési e-mail mentése
+    if (action === 'save_booking_settings') {
+      const notifyRaw = String(body.staffNotifyEmails || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      for (const em of notifyRaw) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+          return jsonResponse({ error: `Érvénytelen értesítő e-mail cím: ${em}` }, 400);
+        }
+      }
+      const leadMin = Math.max(0, Math.min(720, Math.round(Number(body.sameDayLeadMinutes ?? 120))));
+      await env.DB.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('staff_notify_emails', ?)")
+        .bind(notifyRaw.join(', '))
+        .run();
+      await env.DB.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('same_day_min_lead_minutes', ?)")
+        .bind(String(leadMin))
+        .run();
+      return jsonResponse({ success: true, message: 'Foglalási értesítő és aznapi szabályok elmentve!' });
     }
 
     return jsonResponse({ error: 'Ismeretlen ütemezési művelet.' }, 400);

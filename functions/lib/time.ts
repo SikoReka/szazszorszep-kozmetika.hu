@@ -69,3 +69,40 @@ export function getDayOfWeekFromISO(dateIso: string): number {
   const [y, m, d] = dateIso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Vasárnap ... 6=Szombat
 }
+
+const budapestFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Budapest',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+export function getBudapestParts(d: Date): { dateIso: string; minutesOfDay: number } {
+  const parts = budapestFormatter.formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+  const hh = get('hour') === '24' ? '00' : get('hour');
+  const mm = get('minute');
+  return {
+    dateIso: `${get('year')}-${get('month')}-${get('day')}`,
+    minutesOfDay: Number(hh) * 60 + Number(mm),
+  };
+}
+
+export function formatBudapestDateISO(d: Date): string {
+  return getBudapestParts(d).dateIso;
+}
+
+export function hoursUntilBudapestSlot(now: Date, bookingDateIso: string, startTime: string): number {
+  const [y, m, d] = bookingDateIso.split('-').map(Number);
+  const [hh, mm] = startTime.split(':').map(Number);
+  const targetAsUtc = Date.UTC(y, m - 1, d, hh, mm, 0);
+
+  // Kiszámoljuk az aktuális Europe/Budapest időeltolást az adott napon (CET/CEST pontosan)
+  const bpNow = getBudapestParts(now);
+  const [ny, nm, nd] = bpNow.dateIso.split('-').map(Number);
+  const nowBpAsUtc = Date.UTC(ny, nm - 1, nd, Math.floor(bpNow.minutesOfDay / 60), bpNow.minutesOfDay % 60, 0);
+  return (targetAsUtc - nowBpAsUtc) / (1000 * 60 * 60);
+}

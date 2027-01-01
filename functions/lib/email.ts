@@ -312,7 +312,68 @@ export const EmailTemplates = {
     );
     return { subject: meta.subj, html };
   },
+
+  // 12. Szalon / Réka értesítő új foglalásról vagy vendég lemondásról
+  staffBookingAlert(
+    kind: 'created' | 'cancelled_by_guest',
+    params: {
+      guestName: string;
+      guestPhone: string;
+      guestEmail?: string | null;
+      staffName: string;
+      bookingDate: string;
+      startTime: string;
+      endTime: string;
+      servicesList: string[];
+      totalPrice: number;
+    }
+  ): { subject: string; html: string } {
+    const isCancel = kind === 'cancelled_by_guest';
+    const subject = isCancel
+      ? `❌ Lemondott időpont: ${params.bookingDate} ${params.startTime} (${params.guestName})`
+      : `📅 Új online foglalás: ${params.bookingDate} ${params.startTime} (${params.guestName})`;
+    const head = isCancel ? 'Vendég lemondta az időpontját' : 'Új online időpontfoglalás érkezett!';
+    const intro = isCancel
+      ? 'Az alábbi vendég lemondta a foglalt időpontját a hűségkártyáján:'
+      : 'Új időpontfoglalás történt a weboldalon keresztül:';
+    const itemsHtml = params.servicesList.map((s) => `<li>${s}</li>`).join('');
+    const html = wrapLuxuryLayout(
+      subject,
+      head,
+      `
+      <p>${intro}</p>
+      <div style="background:#faf9f6;border:1px solid ${isCancel ? '#fca5a5' : '#d4af37'};border-radius:12px;padding:18px;margin:18px 0;">
+        <p style="margin:0 0 8px;"><strong>Vendég:</strong> ${params.guestName} (${params.guestPhone}${params.guestEmail ? ` • ${params.guestEmail}` : ''})</p>
+        <p style="margin:0 0 8px;"><strong>Szakember:</strong> ${params.staffName}</p>
+        <p style="margin:0 0 8px;"><strong>Időpont:</strong> ${params.bookingDate} • ${params.startTime} – ${params.endTime}</p>
+        <p style="margin:0 0 6px;"><strong>Kezelések:</strong></p>
+        <ul style="margin:0 0 10px;padding-left:18px;">${itemsHtml}</ul>
+        <p style="margin:0;"><strong>Összeg:</strong> ${params.totalPrice.toLocaleString('hu-HU')} Ft</p>
+      </div>
+      <p style="text-align:center;margin-top:16px;">
+        <a href="${SALON_URL}/admin" style="display:inline-block;background:#0f172a;color:#ffffff;padding:11px 24px;border-radius:999px;text-decoration:none;font-weight:700;">Megnyitás az Adminban</a>
+      </p>
+      `
+    );
+    return { subject, html };
+  },
 };
+
+export async function getSalonNotifyEmails(db: D1Database, env: Env): Promise<string[]> {
+  try {
+    const row = await db
+      .prepare("SELECT value FROM app_settings WHERE key = 'staff_notify_emails'")
+      .first<{ value: string }>();
+    const raw = (row?.value || env.STAFF_NOTIFY_EMAIL || '').trim();
+    if (!raw) return [];
+    return raw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+  } catch {
+    return [];
+  }
+}
 
 export async function dispatchEmail(db: D1Database, env: Env, input: SendEmailInput): Promise<SendEmailResult> {
   // 1. Duplikáció ellenőrzés

@@ -1,0 +1,22 @@
+# Cloudflare Cron Worker konfiguráció (Éles / Production)
+# Telepítés előtt pótold a saját Cloudflare fiókodban lévő szazszorszep-db azonosítóját!
+# Titkos kulcs beállítása egyszer: npx wrangler secret put RESEND_API_KEY -c wrangler.cron.prod.toml
+# Deploy parancs: npx wrangler deploy -c wrangler.cron.prod.toml
+
+name = "szazszorszep-cron"
+main = "workers/cron.ts"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# Éjfél után (00:05 UTC = télen 01:05 / nyáron 02:05 CET/CEST) és reggel (07:00 UTC = 08:00/09:00)
+crons = ["5 0 * * *", "0 7 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "szazszorszep-db"
+database_id = "REPLACE_WITH_SZAZSZORSZEP_DB_UUID"
+
+[vars]
+APP_ENV = "production"
+EMAIL_MODE = "live"
+RESEND_FROM_EMAIL = "Százszorszép Kozmetika <ertesito@mail.szazszorszep-kozmetika.hu>"

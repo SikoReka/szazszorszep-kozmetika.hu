@@ -349,8 +349,16 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
   }
 
   const existingOverrides = await db.prepare('SELECT COUNT(*) as cnt FROM calendar_overrides').first<{ cnt: number }>();
-  if (!existingOverrides || existingOverrides.cnt === 0) {
-    for (const hol of HUNGARIAN_HOLIDAYS) {
+  const hadAnyOverrides = Boolean(existingOverrides && existingOverrides.cnt > 0);
+
+  // Ünnepnapok idempotens szinkronizálása (2026 + 2027), akkor is ha korábban már léteztek bejegyzések
+  let holidaysSynced = 0;
+  for (const hol of HUNGARIAN_HOLIDAYS) {
+    const exists = await db
+      .prepare("SELECT id FROM calendar_overrides WHERE type = 'holiday' AND override_date = ? LIMIT 1")
+      .bind(hol.date)
+      .first();
+    if (!exists) {
       await db
         .prepare(
           `INSERT INTO calendar_overrides (override_date, type, staff_id, service_category, title, color)
@@ -358,8 +366,12 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
         )
         .bind(hol.date, hol.title)
         .run();
+      holidaysSynced++;
     }
+  }
+  if (holidaysSynced > 0) logs.push(`Synced ${holidaysSynced} Hungarian holidays (2026-2027)`);
 
+  if (!hadAnyOverrides) {
     const refDate = baseDate || new Date();
     const todayIso = formatDateISO(refDate);
     let laserAdded = 0;
@@ -391,7 +403,7 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
         estAdded++;
       }
     }
-    logs.push('Seeded Hungarian holidays (green) and upcoming Laser Sundays / Aesthetic Saturdays (gold)');
+    logs.push('Seeded upcoming sample Laser Sundays / Aesthetic Saturdays (gold)');
   }
 
   return logs;

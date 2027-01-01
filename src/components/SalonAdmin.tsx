@@ -98,6 +98,8 @@ const EMAIL_TYPE_LABELS: Record<string, string> = {
   booking_reminder_2w: 'Időpont-emlékeztető (2 hét)',
   booking_reminder_1w: 'Időpont-emlékeztető (1 hét)',
   booking_reminder_day: 'Időpont-emlékeztető (Aznap)',
+  staff_booking_created: 'Szalon értesítő (Új foglalás)',
+  staff_booking_cancelled: 'Szalon értesítő (Lemondás)',
 };
 
 export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBetaOnly = false }) => {
@@ -200,6 +202,21 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
   // Rendszer & Demo teszt (elrejtett/összecsukható fiók)
   const [showSystemDrawer, setShowSystemDrawer] = useState(false);
 
+  // Kézi foglalás / Szünet modal + Foglalási értesítő beállítások
+  const [showManualBkModal, setShowManualBkModal] = useState(false);
+  const [manualBkKind, setManualBkKind] = useState<'booking' | 'block'>('booking');
+  const [manualBkStaffId, setManualBkStaffId] = useState('reka');
+  const [manualBkDate, setManualBkDate] = useState('');
+  const [manualBkStart, setManualBkStart] = useState('10:00');
+  const [manualBkEnd, setManualBkEnd] = useState('11:00');
+  const [manualBkTitle, setManualBkTitle] = useState('Ebédszünet');
+  const [manualBkSvcId, setManualBkSvcId] = useState('');
+  const [manualBkGuestName, setManualBkGuestName] = useState('');
+  const [manualBkGuestPhone, setManualBkGuestPhone] = useState('');
+  const [manualBkGuestEmail, setManualBkGuestEmail] = useState('');
+  const [staffNotifyEmails, setStaffNotifyEmails] = useState('');
+  const [sameDayLeadMinutes, setSameDayLeadMinutes] = useState('120');
+
   const scannerRef = useRef<any>(null);
   const toastIdRef = useRef(1);
 
@@ -252,6 +269,13 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
         setStaffServices(sData.staffServices || []);
         setWeeklySchedules(sData.weeklySchedules || []);
         setOverrides(sData.overrides || []);
+        if (sData.bookingSettings) {
+          setStaffNotifyEmails(sData.bookingSettings.staffNotifyEmails || '');
+          setSameDayLeadMinutes(String(sData.bookingSettings.sameDayLeadMinutes ?? 120));
+        }
+        if (!manualBkSvcId && (sData.services || []).length > 0) {
+          setManualBkSvcId(sData.services[0].id);
+        }
         if (!earnServiceId && (sData.services || []).length > 0) {
           setEarnServiceId(sData.services[0].id);
           setEarnAmount(String(sData.services[0].price));
@@ -334,6 +358,66 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
   const handleSetupDb = async () => {
     setBusyKey('setup');
     const res = await fetch('/api/admin/setup-db', { method: 'POST' });
+    const data = await res.json();
+    setBusyKey(null);
+    pushToast(res.ok ? 'success' : 'error', data.message || data.error);
+    if (res.ok) loadAdminWorkspace();
+  };
+
+  const openManualBookingModal = () => {
+    setManualBkStaffId(session?.role === 'admin' ? (staffFilter || session.staffId) : (session?.staffId || 'reka'));
+    if (!manualBkDate) {
+      const d = new Date();
+      setManualBkDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    }
+    if (!manualBkSvcId && services.length > 0) setManualBkSvcId(services[0].id);
+    setShowManualBkModal(true);
+  };
+
+  const handleSaveManualBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyKey('manual_bk');
+    const res = await fetch('/api/admin/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create_manual',
+        kind: manualBkKind,
+        staffId: manualBkStaffId,
+        bookingDate: manualBkDate,
+        startTime: manualBkStart,
+        endTime: manualBkKind === 'block' ? manualBkEnd : undefined,
+        title: manualBkKind === 'block' ? manualBkTitle : undefined,
+        serviceIds: manualBkKind === 'booking' && manualBkSvcId ? [manualBkSvcId] : undefined,
+        guestName: manualBkGuestName,
+        guestPhone: manualBkGuestPhone,
+        guestEmail: manualBkGuestEmail,
+      }),
+    });
+    const data = await res.json();
+    setBusyKey(null);
+    pushToast(res.ok ? 'success' : 'error', data.message || data.error);
+    if (res.ok) {
+      setShowManualBkModal(false);
+      setManualBkGuestName('');
+      setManualBkGuestPhone('');
+      setManualBkGuestEmail('');
+      loadAdminWorkspace();
+    }
+  };
+
+  const handleSaveBookingSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyKey('bk_settings');
+    const res = await fetch('/api/admin/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save_booking_settings',
+        staffNotifyEmails,
+        sameDayLeadMinutes: Number(sameDayLeadMinutes || 120),
+      }),
+    });
     const data = await res.json();
     setBusyKey(null);
     pushToast(res.ok ? 'success' : 'error', data.message || data.error);
@@ -954,7 +1038,16 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
               <div className="admin-card-panel" data-testid="admin-bookings-panel">
                 <div className="panel-head-row">
                   <h2>{session.role === 'admin' ? 'Szalon Időpontok' : `Saját Időpontjaim (${session.name})`}</h2>
-                  <div className="status-filter-pills">
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn-sm-gold"
+                      onClick={openManualBookingModal}
+                      data-testid="manual-booking-open-btn"
+                    >
+                      <Plus size={14} /> Új foglalás / Szünet
+                    </button>
+                    <div className="status-filter-pills">
                     <button
                       type="button"
                       className={bookingStatusFilter === 'confirmed' ? 'active' : ''}
@@ -976,6 +1069,7 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                     >
                       Összes
                     </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1014,39 +1108,50 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                   </div>
                 ) : (
                   <div className="admin-bookings-list">
-                    {filteredBookings.map((b) => (
+                    {filteredBookings.map((b) => {
+                      const isBlock = String(b.notes || '').startsWith('ADMIN_BLOCK');
+                      return (
                       <div key={b.id} className={`admin-bk-card st-${b.status}`}>
                         <div className="bk-card-main">
                           <div className="bk-time-row">
                             <span className="bk-time-badge">{b.booking_date} • {b.start_time}–{b.end_time}</span>
-                            {b.guest_user_id && b.guest_points_balance > 0 && (
+                            {isBlock && <span className="bk-pts-pill">Szünet / Lezárva</span>}
+                            {!isBlock && b.guest_user_id && b.guest_points_balance > 0 && (
                               <span className="bk-pts-pill">
                                 <Sparkles size={11} /> {b.guest_points_balance.toLocaleString('hu-HU')} pt
                               </span>
                             )}
                           </div>
                           <div className="bk-guest-title">
-                            <strong>{b.guest_name}</strong> • <a href={`tel:${b.guest_phone}`} className="bk-phone-link">{b.guest_phone}</a>
+                            <strong>{b.guest_name}</strong>
+                            {!isBlock && b.guest_phone && b.guest_phone !== '-' && (
+                              <> • <a href={`tel:${b.guest_phone}`} className="bk-phone-link">{b.guest_phone}</a></>
+                            )}
                           </div>
                           <div className="bk-meta-line">
-                            <span>Szakember: <strong>{b.staff_name}</strong></span> • <span>{Number(b.total_price).toLocaleString('hu-HU')} Ft</span>
+                            <span>Szakember: <strong>{b.staff_name}</strong></span>
+                            {!isBlock && <> • <span>{Number(b.total_price).toLocaleString('hu-HU')} Ft</span></>}
                           </div>
-                          <div className="bk-items-line">
-                            {(b.items || []).map((i: any) => i.service_name).join(', ')}
-                          </div>
+                          {!isBlock && (
+                            <div className="bk-items-line">
+                              {(b.items || []).map((i: any) => i.service_name).join(', ')}
+                            </div>
+                          )}
                         </div>
                         <div className="bk-card-actions">
                           {b.status === 'confirmed' ? (
                             <>
-                              <button onClick={() => openCompleteBookingModal(b)} className="btn-sm-gold">
-                                ✓ Kezelés kész
-                              </button>
+                              {!isBlock && (
+                                <button onClick={() => openCompleteBookingModal(b)} className="btn-sm-gold">
+                                  ✓ Kezelés kész
+                                </button>
+                              )}
                               <button
                                 onClick={() => handleCancelBooking(b.id, b.guest_name)}
                                 className="btn-sm-red"
                                 disabled={busyKey === `cancel_${b.id}`}
                               >
-                                Lemondás
+                                {isBlock ? 'Feloldás' : 'Lemondás'}
                               </button>
                             </>
                           ) : (
@@ -1060,7 +1165,8 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1651,9 +1757,40 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                   </>
                 )}
 
-                {/* E-MAIL NAPLÓ */}
+                {/* E-MAIL NAPLÓ + ÉRTESÍTÉSI BEÁLLÍTÁSOK */}
                 {salonSubTab === 'emails' && (
                   <>
+                    {!loyaltyBetaOnly && (
+                      <form onSubmit={handleSaveBookingSettings} className="su-action-box" style={{ marginBottom: 16 }}>
+                        <h4>Foglalási értesítők & aznapi határidő</h4>
+                        <div className="su-labeled-grid">
+                          <div className="field-group">
+                            <label>Szalon értesítő e-mail cím(ek) új foglalásról / lemondásról</label>
+                            <input
+                              type="text"
+                              placeholder="pl. reka@szazszorszep-kozmetika.hu (vesszővel több is)"
+                              value={staffNotifyEmails}
+                              onChange={(e) => setStaffNotifyEmails(e.target.value)}
+                            />
+                          </div>
+                          <div className="field-group">
+                            <label>Aznapi min. előfoglalási idő (perc)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={720}
+                              value={sameDayLeadMinutes}
+                              onChange={(e) => setSameDayLeadMinutes(e.target.value)}
+                            />
+                          </div>
+                          <div className="field-action-end">
+                            <button type="submit" className="btn-sm-gold" disabled={busyKey === 'bk_settings'}>
+                              {busyKey === 'bk_settings' ? 'Mentés...' : 'Beállítások mentése'}
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    )}
                     <div className="sub-toolbar">
                       <p className="helper-note" style={{ margin: 0 }}>A rendszer által küldött vagy teszt módban naplózott vendéglevelek.</p>
                       <button onClick={handleTriggerCron} className="btn-sm-outline" disabled={busyKey === 'cron'}>
@@ -1715,6 +1852,97 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
           </div>
         )}
       </div>
+
+      {/* ==================== MODAL: KÉZI FOGLALÁS / IDŐSÁV LEZÁRÁSA ==================== */}
+      {showManualBkModal && session && (
+        <div className="admin-email-modal-overlay" onClick={() => setShowManualBkModal(false)}>
+          <div className="admin-form-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="admin-email-modal-head">
+              <strong>Kézi időpont vagy szünet rögzítése</strong>
+              <button onClick={() => setShowManualBkModal(false)} className="btn-sm-outline"><X size={15} /></button>
+            </div>
+            <form onSubmit={handleSaveManualBooking} className="modal-form-body">
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={manualBkKind === 'booking' ? 'btn-sm-gold' : 'btn-sm-outline'}
+                  onClick={() => setManualBkKind('booking')}
+                >
+                  📞 Telefonos / személyes foglalás
+                </button>
+                <button
+                  type="button"
+                  className={manualBkKind === 'block' ? 'btn-sm-gold' : 'btn-sm-outline'}
+                  onClick={() => setManualBkKind('block')}
+                >
+                  ⏸️ Szünet / idősáv lezárása
+                </button>
+              </div>
+              <div className="labeled-form-grid">
+                {session.role === 'admin' && (
+                  <div className="field-group">
+                    <label>Szakember *</label>
+                    <select value={manualBkStaffId} onChange={(e) => setManualBkStaffId(e.target.value)}>
+                      {allStaff.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="field-group">
+                  <label>Dátum *</label>
+                  <input type="date" value={manualBkDate} onChange={(e) => setManualBkDate(e.target.value)} required />
+                </div>
+                <div className="field-group">
+                  <label>Kezdés *</label>
+                  <input type="time" value={manualBkStart} onChange={(e) => setManualBkStart(e.target.value)} required />
+                </div>
+                {manualBkKind === 'block' ? (
+                  <>
+                    <div className="field-group">
+                      <label>Vége *</label>
+                      <input type="time" value={manualBkEnd} onChange={(e) => setManualBkEnd(e.target.value)} required />
+                    </div>
+                    <div className="field-group">
+                      <label>Megnevezés</label>
+                      <input placeholder="pl. Ebédszünet" value={manualBkTitle} onChange={(e) => setManualBkTitle(e.target.value)} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="field-group">
+                      <label>Kezelés *</label>
+                      <select value={manualBkSvcId} onChange={(e) => setManualBkSvcId(e.target.value)} required>
+                        {services.map((sv) => (
+                          <option key={sv.id} value={sv.id}>{sv.name} ({sv.duration_min} p • {sv.price.toLocaleString('hu-HU')} Ft)</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field-group">
+                      <label>Vendég neve *</label>
+                      <input placeholder="pl. Kiss Anna" value={manualBkGuestName} onChange={(e) => setManualBkGuestName(e.target.value)} required />
+                    </div>
+                    <div className="field-group">
+                      <label>Telefonszám *</label>
+                      <input placeholder="pl. 06 30 123 4567" value={manualBkGuestPhone} onChange={(e) => setManualBkGuestPhone(e.target.value)} required />
+                    </div>
+                    <div className="field-group">
+                      <label>E-mail (opcionális)</label>
+                      <input type="email" placeholder="pl. anna@email.hu" value={manualBkGuestEmail} onChange={(e) => setManualBkGuestEmail(e.target.value)} />
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="modal-footer-actions">
+                <button type="button" className="btn-sm-outline" onClick={() => setShowManualBkModal(false)}>Mégse</button>
+                <button type="submit" className="btn-sm-gold" disabled={busyKey === 'manual_bk'}>
+                  {busyKey === 'manual_bk' ? 'Mentés...' : manualBkKind === 'block' ? 'Idősáv lezárása' : 'Foglalás mentése'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ==================== MODAL: KEZELÉS LEZÁRÁSA & PONTELSZÁMOLÁS ==================== */}
       {completeModalBk && (

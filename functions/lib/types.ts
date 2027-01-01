@@ -9,6 +9,7 @@ export interface Env {
   RESEND_FROM_EMAIL?: string;
   EMAIL_MODE?: string;
   EMAIL_WHITELIST?: string;
+  STAFF_NOTIFY_EMAIL?: string;
   SESSION_SECRET?: string;
   TEST_SECRET?: string;
 }
