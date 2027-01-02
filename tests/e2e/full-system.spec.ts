@@ -163,9 +163,9 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     });
     expect(belowMin.status()).toBe(400);
 
-    // 17 500 Ft Mesotica kezelésre max 50% (8 750 Ft = 1 750 pt) váltható be -> 1 800 pt tiltott!
+    // 19 500 Ft Mesotica kezelésre max 50% (9 750 Ft = 1 950 pt) váltható be -> 1 960 pt tiltott!
     const overHalf = await request.post('/api/admin/points', {
-      data: { action: 'redeem', userId, serviceId: 'mesotica-hyaluron', pointsToRedeem: 1800 },
+      data: { action: 'redeem', userId, serviceId: 'mesotica-hyaluron', pointsToRedeem: 1960 },
     });
     expect(overHalf.status()).toBe(400);
 
@@ -210,7 +210,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     expect(compRes.ok()).toBeTruthy();
     const compData = await compRes.json();
     expect(compData.pointsRedeemed).toBe(1000);
-    expect(compData.pointsAwarded).toBe(149);
+    expect(compData.pointsAwarded).toBe(130); // 18 000 Ft - 5 000 Ft = 13 000 Ft -> 130 pont
 
     // Kézi admin korrekció indoklás nélkül -> 400; indoklással -> OK
     const adjFail = await request.post('/api/admin/points', {
@@ -222,7 +222,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
       data: { action: 'adjust', userId, delta: 50, note: 'VIP kompenzáció' },
     });
     expect(adjOk.ok()).toBeTruthy();
-    expect((await adjOk.json()).user.points_balance).toBe(399);
+    expect((await adjOk.json()).user.points_balance).toBe(380);
 
     // Lejárt tétel + túlvonás védelem + negatív korrekció (lifetime is szinkronban csökken!)
     await devCall(request, {
@@ -244,7 +244,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     });
     expect(subOk.ok()).toBeTruthy();
     const subUser = (await subOk.json()).user;
-    expect(subUser.points_balance).toBe(349);
+    expect(subUser.points_balance).toBe(330);
 
     // Pontjóváírás + egyszeri Sztornó + dupla Sztornó tiltása
     const earnToRevoke = await request.post('/api/admin/points', {
@@ -259,7 +259,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     const rev1 = await request.post('/api/admin/points', { data: { action: 'revoke', logId: latestEarnLog.id } });
     expect(rev1.ok()).toBeTruthy();
     const rev1Data = await rev1.json();
-    expect(rev1Data.user.points_balance).toBe(349);
+    expect(rev1Data.user.points_balance).toBe(330);
     expect(rev1Data.user.lifetime_earned_points).toBe(lifetimeBeforeRevoke - 199);
 
     const rev2 = await request.post('/api/admin/points', { data: { action: 'revoke', logId: latestEarnLog.id } });
@@ -553,7 +553,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
     const bkCreate = await request.post('/api/booking/create', {
       data: {
         staffId: 'reka',
-        serviceIds: ['mesotica-hyaluron'], // 17 500 Ft -> 175 pont
+        serviceIds: ['mesotica-hyaluron'], // 19 500 Ft -> 195 pont
         bookingDate: '2026-06-04',
         startTime: '12:00',
         guestName: `${PREFIX}Eszter`,
@@ -568,10 +568,10 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
       data: { action: 'complete', bookingId },
     });
     const completeData = await completeRes.json();
-    expect(completeData.pointsAwarded).toBe(175);
+    expect(completeData.pointsAwarded).toBe(195);
 
     const ptsAfterComplete = await (await request.get(`/api/card?userId=${encodeURIComponent(userId)}`)).json();
-    expect(ptsAfterComplete.user.points_balance).toBe(175);
+    expect(ptsAfterComplete.user.points_balance).toBe(195);
 
     // Sztornó teszt az utolsó EARN log bejegyzésre
     const earnLog = ptsAfterComplete.history.find((h: any) => h.action === 'EARN');
@@ -633,8 +633,8 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
 
     // Naptár & Beosztás: egységes staff chipek + típus chipek ellenőrzése
     await page.getByRole('button', { name: 'Naptár & Beosztás' }).click();
-    await page.getByRole('button', { name: 'Dr. Csilla' }).click();
-    await expect(page.getByText('Heti alap munkarend – Dr. Csilla')).toBeVisible();
+    await page.getByRole('button', { name: 'Dr. Dézsi Csilla' }).click();
+    await expect(page.getByText('Heti alap munkarend – Dr. Dézsi Csilla')).toBeVisible();
 
     // Szalon & Üzenetek: Kezelés modalban kattintható staff chipek (checkboxok helyett!)
     await page.getByRole('button', { name: 'Szalon & Üzenetek' }).click();
@@ -688,7 +688,7 @@ test.describe('Százszorszép Kozmetika - Teljes Back-Test (Hűség 2.0 + Foglal
         bookingDate: '2026-06-04',
         startTime: '13:00',
         endTime: '14:00',
-        title: 'Ebédszünet',
+        title: `${PREFIX}Ebédszünet`,
       },
     });
     expect(blkRes.status()).toBe(201);

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LOYALTY_CONFIG } from '../shared/loyaltyConfig';
+import { CATALOG_CATEGORIES, getCategoryLabel } from '../shared/catalog2027';
 import './BookingModal.css';
 
 interface BookingModalProps {
@@ -87,6 +88,8 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
   // Foglalási választások
   const [selectedStaffId, setSelectedStaffId] = useState<string>('');
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
+  const [serviceCatFilter, setServiceCatFilter] = useState<string>('');
+  const [serviceQuery, setServiceQuery] = useState<string>('');
   const [viewMonth, setViewMonth] = useState<{ year: number; month: number }>({
     year: new Date().getFullYear(),
     month: new Date().getMonth(),
@@ -184,6 +187,8 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
   const handleStaffSwitch = (newStaffId: string) => {
     setSelectedStaffId(newStaffId);
     setSelectedServiceIds([]);
+    setServiceCatFilter('');
+    setServiceQuery('');
     setSelectedDate('');
     setSelectedTime('');
     setSlots([]);
@@ -437,8 +442,35 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
               </div>
 
               <div className="bk-section-label">2. Válogasd össze a kívánt kezeléseket (akár többet is egyszerre):</div>
+              {staffAvailableServices.length > 6 && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                  <select
+                    value={serviceCatFilter}
+                    onChange={(e) => setServiceCatFilter(e.target.value)}
+                    style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: '0.86rem', background: '#fff', maxWidth: '100%' }}
+                  >
+                    <option value="">Minden kategória ({staffAvailableServices.length})</option>
+                    {CATALOG_CATEGORIES.filter((c) => staffAvailableServices.some((s) => s.category === c.key)).map((c) => (
+                      <option key={c.key} value={c.key}>{c.label}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Keresés (pl. hyaluron, gyanta, lézer)..."
+                    value={serviceQuery}
+                    onChange={(e) => setServiceQuery(e.target.value)}
+                    style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: '0.86rem', flex: 1, minWidth: 160 }}
+                  />
+                </div>
+              )}
               <div className="bk-services-grid">
-                {staffAvailableServices.map((svc) => {
+                {staffAvailableServices
+                  .filter((svc) => {
+                    if (serviceCatFilter && svc.category !== serviceCatFilter) return false;
+                    if (serviceQuery.trim() && !svc.name.toLowerCase().includes(serviceQuery.trim().toLowerCase())) return false;
+                    return true;
+                  })
+                  .map((svc) => {
                   const isSelected = selectedServiceIds.includes(svc.id);
                   return (
                     <div
@@ -454,10 +486,10 @@ const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, standalone
                           </span>
                           <strong className="bk-svc-name">{svc.name}</strong>
                         </div>
-                        <span className="bk-svc-price">{svc.price.toLocaleString('hu-HU')} Ft</span>
+                        <span className="bk-svc-price">{svc.price > 0 ? `${svc.price.toLocaleString('hu-HU')} Ft` : 'Ingyenes'}</span>
                       </div>
                       <div className="bk-svc-meta">
-                        <span className="bk-svc-dur"><Clock size={12} /> {svc.duration_min} perc</span>
+                        <span className="bk-svc-dur"><Clock size={12} /> {svc.duration_min} perc • {getCategoryLabel(svc.category)}</span>
                         <div className="bk-svc-badges">
                           {svc.points_eligible === 1 ? (
                             <span className="badge-pts">+Pont jár</span>
