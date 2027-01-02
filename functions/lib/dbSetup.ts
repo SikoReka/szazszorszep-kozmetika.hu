@@ -269,7 +269,7 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
   const catalogVerRow = await db
     .prepare("SELECT value FROM app_settings WHERE key = 'catalog_2027_version'")
     .first<{ value: string }>();
-  const needsCatalog2027Sync = catalogVerRow?.value !== '2027-01';
+  const needsCatalog2027Sync = catalogVerRow?.value !== '2027-02';
 
   const existingStaff = await db.prepare('SELECT COUNT(*) as cnt FROM staff').first<{ cnt: number }>();
   if (!existingStaff || existingStaff.cnt === 0) {
@@ -350,7 +350,7 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
     }
 
     await db
-      .prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_2027_version', '2027-01')")
+      .prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_2027_version', '2027-02')")
       .run();
     logs.push(`Synced ${CATALOG_2027_SERVICES.length} official 2027 services & staff assignments`);
   }
