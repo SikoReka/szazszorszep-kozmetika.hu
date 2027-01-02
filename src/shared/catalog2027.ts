@@ -276,8 +276,15 @@ export const CATALOG_2027_SERVICES: CatalogServiceDef[] = [
   c12('emscult-6-berlet', 'EMSculpt – 6 alkalmas bérlet', 30, 67500),
   c12('emscult-8-berlet', 'EMSculpt – 8 alkalmas bérlet', 30, 87500),
 
-  // 13. Papdi Vivien Masszőr (ideiglenes tétel a holnapi masszázs árlistáig)
-  c13('arcmasszazs', 'Masszázs – Papdi Vivien (árlista feltöltés alatt)', 45, 12000, {
+  // 13. Masszázs – Papdi Vivien Masszőr (kabin-kizárás EMS kezeléssel)
+  c13('arcmasszazs', 'Relaxáló svéd masszázs – Teljes hát + választható testrész', 40, 6000, {
     description: 'Papdi Vivien masszőr kezelése (EMS kezeléssel közös kabin miatt nem ütközhet).',
   }),
+  c13('sved-masszazs-teljes-test', 'Relaxáló svéd masszázs – Teljes test', 60, 7500),
+  c13('talpcsakra-masszazs-30', 'Talpcsakra masszázs, csakra kövekkel (30 perc)', 30, 5000),
+  c13('talpcsakra-masszazs-40', 'Talpcsakra masszázs, csakra kövekkel (40 perc)', 40, 6000),
+  c13('hatradirozas', 'Hátradírozás', 15, 2500),
+  c13('meleg-viaszos-gyertyamasszazs-40', 'Meleg viaszos gyertyamasszázs (40 perc)', 40, 9000),
+  c13('meleg-viaszos-gyertyamasszazs-60', 'Meleg viaszos gyertyamasszázs (60 perc)', 60, 9500),
+  c13('hawaii-lomi-lomi', 'Hawaii Lomi-Lomi masszázs', 60, 8500),
 ];
