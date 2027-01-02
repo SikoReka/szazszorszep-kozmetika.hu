@@ -31,6 +31,31 @@ import {
   Plus,
 } from 'lucide-react';
 import './SalonAdmin.css';
+import { CATALOG_CATEGORIES, getCategoryLabel } from '../shared/catalog2027';
+
+function renderGroupedServiceOptions(list: ServiceItem[]) {
+  const knownKeys = new Set(CATALOG_CATEGORIES.map((c) => c.key));
+  const groups = CATALOG_CATEGORIES.map((cat) => ({
+    key: cat.key,
+    label: cat.label,
+    items: list.filter((s) => s.category === cat.key),
+  })).filter((g) => g.items.length > 0);
+
+  const otherItems = list.filter((s) => !knownKeys.has(s.category));
+  if (otherItems.length > 0) {
+    groups.push({ key: 'other', label: 'Egyéb szolgáltatások', items: otherItems });
+  }
+
+  return groups.map((g) => (
+    <optgroup key={g.key} label={g.label}>
+      {g.items.map((sv) => (
+        <option key={sv.id} value={sv.id}>
+          {sv.name} ({sv.price > 0 ? `${sv.price.toLocaleString('hu-HU')} Ft` : 'Ingyenes'})
+        </option>
+      ))}
+    </optgroup>
+  ));
+}
 
 declare global {
   interface Window {
@@ -130,6 +155,8 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
   const [emailLogs, setEmailLogs] = useState<any[]>([]);
   const [recentGuests, setRecentGuests] = useState<ScannedUser[]>([]);
   const [previewEmail, setPreviewEmail] = useState<any | null>(null);
+  const [svcCatFilter, setSvcCatFilter] = useState('');
+  const [svcSearch, setSvcSearch] = useState('');
 
   // Időpont lezárás + azonnali pontbeváltás Modal
   const [completeModalBk, setCompleteModalBk] = useState<any | null>(null);
@@ -1117,11 +1144,7 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                               if (f) setEarnAmount(String(f.price));
                             }}
                           >
-                            {services.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.name} ({s.price.toLocaleString('hu-HU')} Ft)
-                              </option>
-                            ))}
+                            {renderGroupedServiceOptions(services)}
                           </select>
                         </div>
                         <div className="field-group">
@@ -1153,11 +1176,7 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                         <div className="field-group">
                           <label>Melyik kezelésre váltja be?</label>
                           <select value={redeemServiceId} onChange={(e) => setRedeemServiceId(e.target.value)}>
-                            {services.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.name} ({s.price.toLocaleString('hu-HU')} Ft)
-                              </option>
-                            ))}
+                            {renderGroupedServiceOptions(services)}
                           </select>
                         </div>
                         <div className="field-group">
@@ -1598,21 +1617,46 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                 </div>
 
                 {/* KEZELÉSEK */}
-                {salonSubTab === 'services' && (
+                {salonSubTab === 'services' && (() => {
+                  const q = svcSearch.trim().toLowerCase();
+                  const visibleServices = services.filter((sv) => {
+                    if (svcCatFilter && sv.category !== svcCatFilter) return false;
+                    if (q && !sv.name.toLowerCase().includes(q)) return false;
+                    return true;
+                  });
+                  return (
                   <>
-                    <div className="sub-toolbar">
-                      <p className="helper-note" style={{ margin: 0 }}>Árak, időtartamok, és hogy ki végzi az adott kezelést.</p>
+                    <div className="sub-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: 1 }}>
+                        <select
+                          value={svcCatFilter}
+                          onChange={(e) => setSvcCatFilter(e.target.value)}
+                          style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                        >
+                          <option value="">Minden kategória ({services.length})</option>
+                          {CATALOG_CATEGORIES.map((c) => (
+                            <option key={c.key} value={c.key}>{c.label}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Kezelés keresése..."
+                          value={svcSearch}
+                          onChange={(e) => setSvcSearch(e.target.value)}
+                          style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: '0.85rem', minWidth: 180 }}
+                        />
+                      </div>
                       <button type="button" className="btn-sm-gold" onClick={() => openServiceModal()}>
                         <Plus size={14} /> Új kezelés felvétele
                       </button>
                     </div>
                     <div className="ov-list">
-                      {services.map((sv) => (
+                      {visibleServices.map((sv) => (
                         <div key={sv.id} className="ov-row">
                           <span>
-                            <strong>{sv.name}</strong> • {sv.duration_min} perc • <strong>{sv.price.toLocaleString('hu-HU')} Ft</strong>
+                            <strong>{sv.name}</strong> • {sv.duration_min} perc • <strong>{sv.price > 0 ? `${sv.price.toLocaleString('hu-HU')} Ft` : 'Ingyenes'}</strong>
                             <div className="bk-meta-line">
-                              {sv.points_eligible === 1 ? '+Pont jár & beváltható' : 'Pontmentes (Lézer/Esztétika)'} •{' '}
+                              {getCategoryLabel(sv.category)} • {sv.points_eligible === 1 ? '+Pont jár & beváltható' : 'Pontmentes'} •{' '}
                               {sv.schedule_mode === 'specific_dates' ? 'Csak kiemelt napon' : 'Normál munkarend'}
                               {' '}• Végzi: {staffServices.filter((p) => p.service_id === sv.id).map((p) => allStaff.find((s) => s.id === p.staff_id)?.name || p.staff_id).join(', ')}
                             </div>
@@ -1624,7 +1668,8 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                       ))}
                     </div>
                   </>
-                )}
+                  );
+                })()}
 
                 {/* CSAPAT */}
                 {salonSubTab === 'staff' && (
@@ -1924,15 +1969,10 @@ export const SalonAdmin: React.FC<{ loyaltyBetaOnly?: boolean }> = ({ loyaltyBet
                 <div className="field-group">
                   <label>Kategória</label>
                   <select value={newSvcCat} onChange={(e) => setNewSvcCat(e.target.value)}>
-                    <option value="kozmetika">Kozmetika</option>
-                    <option value="arckezeles">Arckezelés</option>
-                    <option value="szem">Szem & Szemöldök</option>
-                    <option value="gyanta">Gyanta</option>
-                    <option value="smink">Smink</option>
-                    <option value="masszazs">Masszázs</option>
-                    <option value="test_ems">EMS</option>
-                    <option value="lezer">Dióda lézer</option>
-                    <option value="esztetika">Esztétika</option>
+                    {CATALOG_CATEGORIES.map((c) => (
+                      <option key={c.key} value={c.key}>{c.label}</option>
+                    ))}
+                    <option value="kozmetika">Egyéb kozmetika</option>
                   </select>
                 </div>
                 <div className="field-group">

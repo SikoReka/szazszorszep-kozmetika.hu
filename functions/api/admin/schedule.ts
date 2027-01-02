@@ -17,7 +17,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     isAdmin
       ? env.DB.prepare('SELECT id, name, role, title, color, active, sort_order FROM staff ORDER BY sort_order ASC').all()
       : env.DB.prepare('SELECT id, name, role, title, color, active, sort_order FROM staff WHERE id = ?').bind(auth.session.staffId).all(),
-    env.DB.prepare('SELECT * FROM services ORDER BY sort_order ASC').all(),
+    env.DB.prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort_order ASC').all(),
     env.DB.prepare('SELECT staff_id, service_id FROM staff_services').all(),
     isAdmin
       ? env.DB.prepare('SELECT * FROM staff_weekly_schedules ORDER BY staff_id, day_of_week').all()

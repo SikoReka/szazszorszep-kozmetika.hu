@@ -3,6 +3,7 @@
 
 import { hashPin } from './crypto';
 import { addDaysISO, formatDateISO, getDayOfWeekFromISO } from './time';
+import { CATALOG_2027_SERVICES, TEAM_PROFILES_2027 } from '../../src/shared/catalog2027';
 
 export const HUNGARIAN_HOLIDAYS: Array<{ date: string; title: string }> = [
   // 2026
@@ -265,78 +266,97 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
     await db.prepare(idx).run();
   }
 
+  const catalogVerRow = await db
+    .prepare("SELECT value FROM app_settings WHERE key = 'catalog_2027_version'")
+    .first<{ value: string }>();
+  const needsCatalog2027Sync = catalogVerRow?.value !== '2027-01';
+
   const existingStaff = await db.prepare('SELECT COUNT(*) as cnt FROM staff').first<{ cnt: number }>();
   if (!existingStaff || existingStaff.cnt === 0) {
-    const rekaHash = await hashPin('2026', 'staff_reka');
-    const csillaHash = await hashPin('1111', 'staff_csilla');
-    const viviHash = await hashPin('2222', 'staff_vivi');
-
-    await db
-      .prepare(
-        `INSERT INTO staff (id, name, role, title, color, pin_hash, active, sort_order) VALUES
-         ('reka', 'Sikó Réka', 'admin', 'Tulajdonos & Kozmetikus Mester', '#b89650', ?, 1, 1),
-         ('csilla', 'Dr. Csilla', 'staff', 'Esztétikai Specialista', '#4f7a65', ?, 1, 2),
-         ('vivi', 'Vivi', 'staff', 'Kozmetikus & Szempilla Stylist', '#7c6a9c', ?, 1, 3)`
-      )
-      .bind(rekaHash, csillaHash, viviHash)
-      .run();
-    logs.push('Seeded default staff (Réka, Csilla, Vivi)');
+    for (const tm of TEAM_PROFILES_2027) {
+      const pHash = await hashPin(tm.defaultPin, `staff_${tm.id}`);
+      await db
+        .prepare(
+          `INSERT INTO staff (id, name, role, title, color, pin_hash, active, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?)`
+        )
+        .bind(tm.id, tm.name, tm.role, tm.title, tm.color, pHash, tm.sortOrder)
+        .run();
+    }
+    logs.push('Seeded 2027 staff (Sikó Réka, Dr. Dézsi Csilla, Papdi Vivien)');
+  } else if (needsCatalog2027Sync) {
+    for (const tm of TEAM_PROFILES_2027) {
+      await db
+        .prepare('UPDATE staff SET name = ?, title = ?, color = ?, sort_order = ? WHERE id = ?')
+        .bind(tm.name, tm.title, tm.color, tm.sortOrder, tm.id)
+        .run();
+    }
+    logs.push('Updated staff full names & titles for 2027 (keeping existing PINs)');
   }
 
   const existingServices = await db.prepare('SELECT COUNT(*) as cnt FROM services').first<{ cnt: number }>();
-  if (!existingServices || existingServices.cnt === 0) {
-    const seedServices = [
-      ['bajusz-gyanta', 'Bajusz gyanta', 'gyanta', 15, 2000, 1, 1, null, 'regular', 'Gyors és kíméletes szőrtelenítés az ajak feletti területen.', 1],
-      ['alap-smink', 'Alap smink', 'smink', 45, 5000, 1, 1, null, 'regular', 'Természetes, tartós nappali smink minőségi termékekkel.', 2],
-      ['mesotica-hyaluron', 'Mesotica Hyaluron 3D kezelés', 'arckezeles', 60, 17500, 1, 1, null, 'regular', 'Mélyhidratáló peptid- és hialuron terápia a feszes bőrért.', 3],
-      ['szazszorszep-ritual', 'Százszorszép Rituálé', 'arckezeles', 90, 19900, 1, 1, null, 'regular', 'Teljes körű személyre szabott arckezelés ultrahanggal és masszázzsal.', 4],
-      ['thesera-lifting', 'Thesera Fájdalommentes Arclifting', 'arckezeles', 75, 28000, 1, 1, null, 'regular', 'Felszívódó kollagénszálas arcfeszesítő kezelés.', 5],
-      ['szempilla-lifting', 'Szempilla Lifting & Tartós Festés', 'szem', 60, 9500, 1, 1, null, 'regular', 'Természetes pillák ívelése és tartós festése.', 6],
-      ['szemoldok-laminalas', 'Szemöldök Laminálás & Formázás', 'szem', 45, 8500, 1, 1, null, 'regular', 'Dús, rendezett és tartós szemöldökforma.', 7],
-      ['arcmasszazs', 'Kényeztető Arc- és Dekoltázsmasszázs', 'masszazs', 45, 12000, 1, 1, 'ems_massage', 'regular', 'Mélyen relaxáló masszázs — a nyugalom szigete (EMS kezeléssel nem ütközhet).', 8],
-      ['ems-alakformalas', 'EMS Alakformáló Kezelés', 'test_ems', 45, 15000, 1, 1, 'ems_massage', 'regular', 'Elektromos izomstimulációs alakformálás (masszázzsal nem egyeztethető egy időbe).', 9],
-      ['dioda-honalj', 'Elysion Pro Dióda Lézer – Hónalj', 'lezer', 20, 12000, 0, 0, null, 'specific_dates', 'Dióda lézeres szőrtelenítés előre meghirdetett vasárnapokon. (Pontjóváírás/beváltás nélkül)', 10],
-      ['dioda-teljes-lab', 'Elysion Pro Dióda Lézer – Teljes láb', 'lezer', 60, 35000, 0, 0, null, 'specific_dates', 'Teljes láb dióda lézeres szőrtelenítés kijelölt vasárnapokon. (Pontjóváírás/beváltás nélkül)', 11],
-      ['esztetika-konzultacio', 'Esztétikai Kezelés & Bőrbooster', 'esztetika', 45, 35000, 0, 0, null, 'specific_dates', 'Esztétikai kezelés előre meghirdetett szombatokon Csillánál. (Pontjóváírás/beváltás nélkül)', 12],
-      ['esztetika-hialuron', 'Orvos-Esztétikai Feltöltés', 'esztetika', 60, 55000, 0, 0, null, 'specific_dates', 'Prémium hialuronsavas feltöltés előre meghirdetett esztétika szombatokon. (Pontjóváírás/beváltás nélkül)', 13],
-    ];
+  const isFreshServices = !existingServices || existingServices.cnt === 0;
 
-    for (const s of seedServices) {
+  if (isFreshServices || needsCatalog2027Sync) {
+    const activeIds = new Set(CATALOG_2027_SERVICES.map((x) => x.id));
+    const existingRows = await db.prepare('SELECT id FROM services').all<{ id: string }>();
+    for (const row of existingRows.results || []) {
+      if (!activeIds.has(row.id)) {
+        await db.prepare('UPDATE services SET active = 0 WHERE id = ?').bind(row.id).run();
+      }
+    }
+
+    for (let i = 0; i < CATALOG_2027_SERVICES.length; i++) {
+      const sv = CATALOG_2027_SERVICES[i];
       await db
         .prepare(
           `INSERT INTO services (id, name, category, duration_min, price, points_eligible, points_redeemable, exclusive_group, schedule_mode, description, active, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             name = excluded.name,
+             category = excluded.category,
+             duration_min = excluded.duration_min,
+             price = excluded.price,
+             points_eligible = excluded.points_eligible,
+             points_redeemable = excluded.points_redeemable,
+             exclusive_group = excluded.exclusive_group,
+             schedule_mode = excluded.schedule_mode,
+             description = excluded.description,
+             active = 1,
+             sort_order = excluded.sort_order`
         )
-        .bind(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9], s[10])
+        .bind(
+          sv.id,
+          sv.name,
+          sv.category,
+          sv.durationMin,
+          sv.price,
+          sv.pointsEligible ? 1 : 0,
+          sv.pointsRedeemable ? 1 : 0,
+          sv.exclusiveGroup,
+          sv.scheduleMode,
+          sv.description,
+          i + 1
+        )
         .run();
+
+      await db.prepare('DELETE FROM staff_services WHERE service_id = ?').bind(sv.id).run();
+      for (const sid of sv.staffIds) {
+        await db
+          .prepare('INSERT OR IGNORE INTO staff_services (staff_id, service_id) VALUES (?, ?)')
+          .bind(sid, sv.id)
+          .run();
+      }
     }
 
-    const pairings: Array<[string, string]> = [
-      ['reka', 'bajusz-gyanta'],
-      ['reka', 'alap-smink'],
-      ['reka', 'mesotica-hyaluron'],
-      ['reka', 'szazszorszep-ritual'],
-      ['reka', 'thesera-lifting'],
-      ['reka', 'szempilla-lifting'],
-      ['reka', 'szemoldok-laminalas'],
-      ['reka', 'arcmasszazs'],
-      ['reka', 'ems-alakformalas'],
-      ['reka', 'dioda-honalj'],
-      ['reka', 'dioda-teljes-lab'],
-      ['vivi', 'bajusz-gyanta'],
-      ['vivi', 'alap-smink'],
-      ['vivi', 'szazszorszep-ritual'],
-      ['vivi', 'szempilla-lifting'],
-      ['vivi', 'szemoldok-laminalas'],
-      ['vivi', 'arcmasszazs'],
-      ['csilla', 'esztetika-konzultacio'],
-      ['csilla', 'esztetika-hialuron'],
-    ];
+    await db
+      .prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_2027_version', '2027-01')")
+      .run();
+    logs.push(`Synced ${CATALOG_2027_SERVICES.length} official 2027 services & staff assignments`);
+  }
 
-    for (const [staffId, serviceId] of pairings) {
-      await db.prepare('INSERT OR IGNORE INTO staff_services (staff_id, service_id) VALUES (?, ?)').bind(staffId, serviceId).run();
-    }
-
+  const existingSched = await db.prepare('SELECT COUNT(*) as cnt FROM staff_weekly_schedules').first<{ cnt: number }>();
+  if (!existingSched || existingSched.cnt === 0) {
     for (const staffId of ['reka', 'vivi']) {
       for (let dow = 1; dow <= 5; dow++) {
         await db
@@ -345,12 +365,20 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
           .run();
       }
     }
-    logs.push('Seeded default services, staff assignments & weekly schedules');
+    logs.push('Seeded default weekly schedules');
   }
 
   const existingOverrides = await db.prepare('SELECT COUNT(*) as cnt FROM calendar_overrides').first<{ cnt: number }>();
-  if (!existingOverrides || existingOverrides.cnt === 0) {
-    for (const hol of HUNGARIAN_HOLIDAYS) {
+  const hadAnyOverrides = Boolean(existingOverrides && existingOverrides.cnt > 0);
+
+  // Ünnepnapok idempotens szinkronizálása (2026 + 2027), akkor is ha korábban már léteztek bejegyzések
+  let holidaysSynced = 0;
+  for (const hol of HUNGARIAN_HOLIDAYS) {
+    const exists = await db
+      .prepare("SELECT id FROM calendar_overrides WHERE type = 'holiday' AND override_date = ? LIMIT 1")
+      .bind(hol.date)
+      .first();
+    if (!exists) {
       await db
         .prepare(
           `INSERT INTO calendar_overrides (override_date, type, staff_id, service_category, title, color)
@@ -358,8 +386,12 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
         )
         .bind(hol.date, hol.title)
         .run();
+      holidaysSynced++;
     }
+  }
+  if (holidaysSynced > 0) logs.push(`Synced ${holidaysSynced} Hungarian holidays (2026-2027)`);
 
+  if (!hadAnyOverrides) {
     const refDate = baseDate || new Date();
     const todayIso = formatDateISO(refDate);
     let laserAdded = 0;
@@ -391,7 +423,7 @@ export async function runDatabaseSetup(db: D1Database, baseDate?: Date): Promise
         estAdded++;
       }
     }
-    logs.push('Seeded Hungarian holidays (green) and upcoming Laser Sundays / Aesthetic Saturdays (gold)');
+    logs.push('Seeded upcoming sample Laser Sundays / Aesthetic Saturdays (gold)');
   }
 
   return logs;
